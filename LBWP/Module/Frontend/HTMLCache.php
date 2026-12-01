@@ -465,8 +465,8 @@ class HTMLCache extends \LBWP\Module\Base
    */
   protected function isCachable()
   {
-    // If force, let admin sites be cached (counts for wp ajax mostly)
-    if (isset($_GET['forceHtmlCache']) && is_admin()) {
+    // Force only applies to anonymous ajax: a forced admin page of a logged-in user would be served to anyone
+    if (isset($_GET['forceHtmlCache']) && wp_doing_ajax() && !is_user_logged_in()) {
       return true;
     }
     // if the avoid cache session is set

@@ -21,6 +21,37 @@ class InboxForwarder
    * User agent sent to the target host
    */
   const string USER_AGENT = 'Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.31 (KHTML, like Gecko) Chrome/26.0.1410.43 Safari/537.31 Comotive-Fetch-1.0';
+  /**
+   * Request header carrying the host-bound signature
+   */
+  const string SIGNATURE_HEADER = 'X-Lbwp-Inbox-Signature';
+
+  /**
+   * The signature is bound to the target host because that host comes from the (attacker-controllable)
+   * recipient address: a signature leaked to a foreign host is useless for any real instance.
+   * @param string $host the target host
+   * @return string hex hmac of the host with LBWP_AUTOMAIL_INBOX_SECRET
+   */
+  public static function sign(string $host): string
+  {
+    return hash_hmac('sha256', strtolower($host), LBWP_AUTOMAIL_INBOX_SECRET);
+  }
+
+  /**
+   * Checks the signature of an incoming inbox request against the requested host, fails closed without secret
+   * @param string $host the host the request was sent to
+   * @param string $signature the received signature
+   * @return bool true if the request comes from the forwarder
+   */
+  public static function verify(string $host, string $signature): bool
+  {
+    if (!defined('LBWP_AUTOMAIL_INBOX_SECRET') || strlen(LBWP_AUTOMAIL_INBOX_SECRET) < 32 || $signature === '') {
+      return false;
+    }
+
+    $host = preg_replace('/:\d+$/', '', $host);
+    return hash_equals(self::sign($host), $signature);
+  }
 
   /**
    * Forwards and deletes all mails of the inbox configured by the LBWP_AUTOMAIL_IMAP_* constants
@@ -66,7 +97,7 @@ class InboxForwarder
       $postData['additional'] = explode('-', $additional);
     }
 
-    $this->post('https://' . $host . self::ENDPOINT_PATH, $postData);
+    $this->post($host, $postData);
   }
 
   /**
@@ -132,25 +163,25 @@ class InboxForwarder
   }
 
   /**
-   * @param string $url the endpoint url
+   * Posts the payload signed for the host; redirects are not followed so the signature never reaches another host
+   * @param string $host the target host
    * @param array $postData the payload, sent form-encoded
    * @return void
    */
-  protected function post(string $url, array $postData): void
+  protected function post(string $host, array $postData): void
   {
-    $request = curl_init($url);
+    $request = curl_init('https://' . $host . self::ENDPOINT_PATH);
     curl_setopt_array($request, [
       CURLOPT_RETURNTRANSFER => true,
       CURLOPT_SSLVERSION => CURL_SSLVERSION_TLSv1_2,
-      CURLOPT_FOLLOWLOCATION => true,
+      CURLOPT_FOLLOWLOCATION => false,
       CURLOPT_ENCODING => '',
       CURLOPT_USERAGENT => self::USER_AGENT,
-      CURLOPT_AUTOREFERER => true,
       CURLOPT_CONNECTTIMEOUT => 5,
       CURLOPT_TIMEOUT => 5,
-      CURLOPT_MAXREDIRS => 10,
       CURLOPT_POSTFIELDS => http_build_query($postData),
       CURLOPT_CUSTOMREQUEST => 'POST',
+      CURLOPT_HTTPHEADER => [self::SIGNATURE_HEADER . ': ' . self::sign($host)],
     ]);
     curl_exec($request);
   }

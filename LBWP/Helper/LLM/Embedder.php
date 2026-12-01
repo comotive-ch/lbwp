@@ -36,4 +36,11 @@ interface Embedder
    * @return string the suffix, empty for the legacy default embedder
    */
   public function getCollectionSuffix(): string;
+
+  /**
+   * Sets the maximum duration of subsequent requests, e.g. shorter for interactive search queries
+   * @param int $seconds the request timeout in seconds
+   * @return void
+   */
+  public function setTimeout(int $seconds): void;
 }

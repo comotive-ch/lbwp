@@ -232,6 +232,17 @@ class Search extends ACFBase
     'qwen3-4b' => QwenEmbedder4b::class
   ];
   const int CHROMADB_EMBED_CHUNK_SIZE = 32;
+  /**
+   * After this many failed embedder requests within the pause window, the embedder is not called for the pause duration
+   */
+  const int CHROMADB_EMBEDDER_MAX_FAILURES = 3;
+  const int CHROMADB_EMBEDDER_PAUSE_SECONDS = 300;
+  const int CHROMADB_QUERY_TIMEOUT_SECONDS = 4;
+  /**
+   * Theme subclass registered on init, so static settings like the embedder apply when called via the base class
+   * @var string|null
+   */
+  protected static ?string $activeClass = null;
 
   /**
    * Registers endpoints and filters
@@ -242,6 +253,7 @@ class Search extends ACFBase
       static::$POST_TYPE = array(static::$POST_TYPE);
     }
 
+    self::$activeClass = static::class;
     parent::init();
     add_action('rest_api_init', array($this, 'registerApiEndpoint'));
     add_action('cron_daily_1', array($this, 'updateIndexTables'));
@@ -313,7 +325,7 @@ class Search extends ACFBase
         return;
       };
 
-      if (static::$CHROMADB_OVERRIDE_WORDPRESS_SEARCH) {
+      if (static::$CHROMADB_OVERRIDE_WORDPRESS_SEARCH && !static::isChromaDbEmbedderPaused(static::getChromaDbEmbedder())) {
         if (static::$CHROMADB_WORDPRESS_SEARCH_ONLY) {
           $this->overrideWordPressSeachChromaDb($term, $query, $results);
         } else {
@@ -520,9 +532,14 @@ class Search extends ACFBase
   protected function getChromaDbSearchIds(string $term): array
   {
     $embedder = static::getChromaDbEmbedder();
+    $embedding = static::getChromaDbQueryEmbedding($embedder, $term);
+    if ($embedding === null) {
+      return [];
+    }
+
     try {
       $raw = static::getChromaDbCollection($embedder)->searchCollection(
-        $embedder->embed($term, true),
+        $embedding,
         static::$CHROMADB_WORDPRESS_SEARCH_RESULTS,
         true,
         null,
@@ -1282,11 +1299,95 @@ class Search extends ACFBase
     }
 
     $embedder = static::getChromaDbEmbedder();
-    if (!$embedder->isWorking()) {
+    if (static::isChromaDbEmbedderPaused($embedder) || !$embedder->isWorking()) {
       return;
     }
 
-    static::getChromaDbCollection($embedder)->syncBatch($this->getChromaDbRecords($rows, $embedder));
+    try {
+      $records = $this->getChromaDbRecords($rows, $embedder);
+    } catch (RuntimeException $e) {
+      static::registerChromaDbEmbedderFailure($embedder, $e);
+      return;
+    }
+
+    try {
+      static::getChromaDbCollection($embedder)->syncBatch($records);
+    } catch (RuntimeException $e) {
+      SystemLog::add('Search', 'error', 'chroma sync failed: ' . $e->getMessage());
+    }
+  }
+
+  /**
+   * Returns the class name of the theme's search component, or the called class if none was initialized
+   * @return string fully qualified class name
+   */
+  public static function getActiveClass(): string
+  {
+    return self::$activeClass ?? static::class;
+  }
+
+  /**
+   * Embeds a search query with the short query timeout, respecting and feeding the embedder circuit breaker
+   * @param Embedder $embedder the embedding service
+   * @param string $term the search term
+   * @return array|null the query embedding, null if the embedder is paused or failed
+   */
+  public static function getChromaDbQueryEmbedding(Embedder $embedder, string $term): ?array
+  {
+    if (static::isChromaDbEmbedderPaused($embedder)) {
+      return null;
+    }
+
+    $embedder->setTimeout(static::CHROMADB_QUERY_TIMEOUT_SECONDS);
+    try {
+      return $embedder->embed($term, true);
+    } catch (RuntimeException $e) {
+      static::registerChromaDbEmbedderFailure($embedder, $e);
+      return null;
+    }
+  }
+
+  /**
+   * Tells if the embedder failed too often recently and must not be called until the pause expires
+   * @param Embedder $embedder the embedding service
+   * @return bool true while the embedder is paused
+   */
+  public static function isChromaDbEmbedderPaused(Embedder $embedder): bool
+  {
+    return wp_cache_get(static::getChromaDbEmbedderCacheKey($embedder, 'paused')) !== false;
+  }
+
+  /**
+   * Counts a failed embedder request and pauses the embedder once the failure limit is reached
+   * @param Embedder $embedder the embedding service that failed
+   * @param RuntimeException $error the error thrown by the embedder
+   * @return void
+   */
+  protected static function registerChromaDbEmbedderFailure(Embedder $embedder, RuntimeException $error): void
+  {
+    $counterKey = static::getChromaDbEmbedderCacheKey($embedder, 'failures');
+    $failures = intval(wp_cache_get($counterKey)) + 1;
+    SystemLog::add('Search', 'error', 'embedder request failed (' . $failures . '): ' . $error->getMessage());
+
+    if ($failures < static::CHROMADB_EMBEDDER_MAX_FAILURES) {
+      wp_cache_set($counterKey, $failures, '', static::CHROMADB_EMBEDDER_PAUSE_SECONDS);
+      return;
+    }
+
+    wp_cache_delete($counterKey);
+    wp_cache_set(static::getChromaDbEmbedderCacheKey($embedder, 'paused'), 1, '', static::CHROMADB_EMBEDDER_PAUSE_SECONDS);
+    SystemLog::add('Search', 'error', 'embedder paused for ' . static::CHROMADB_EMBEDDER_PAUSE_SECONDS . 's after ' . $failures . ' failures: ' . get_class($embedder));
+  }
+
+  /**
+   * Returns the object cache key of a circuit breaker value of the given embedder class
+   * @param Embedder $embedder the embedding service
+   * @param string $type the kind of value (failures, paused)
+   * @return string the cache key
+   */
+  protected static function getChromaDbEmbedderCacheKey(Embedder $embedder, string $type): string
+  {
+    return 'chromadb_embedder_' . $type . '_' . md5(get_class($embedder));
   }
 
   /**

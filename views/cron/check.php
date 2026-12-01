@@ -1,4 +1,9 @@
 <?php
+// Reject any call that isn't the CLI SAPI
+if (PHP_SAPI !== 'cli') {
+  exit;
+}
+
 // Master config file, for db connection
 define('SERVER_EMAIL', 'it@comotive.ch');
 define('LAST_CALL_FILE_CRON', '/var/www/util/last_cron_run.txt');

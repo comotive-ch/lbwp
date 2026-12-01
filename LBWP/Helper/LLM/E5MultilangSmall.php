@@ -34,7 +34,7 @@ class E5MultilangSmall implements Embedder
     $isWorking = wp_cache_get($cacheKey);
 
     if ($isWorking !== false) {
-      return $isWorking;
+      return (bool) $isWorking;
     }
 
     try {
@@ -44,7 +44,7 @@ class E5MultilangSmall implements Embedder
       $isWorking = false;
     }
 
-    wp_cache_set($cacheKey, $isWorking, '', 300); // Cache for 5 minutes (300 seconds)
+    wp_cache_set($cacheKey, $isWorking ? 1 : 0, '', 300); // Cache for 5 minutes (300 seconds)
     return $isWorking;
   }
 
@@ -112,6 +112,15 @@ class E5MultilangSmall implements Embedder
   public function getCollectionSuffix(): string
   {
     return '';
+  }
+
+  /**
+   * @param int $seconds the request timeout in seconds
+   * @return void
+   */
+  public function setTimeout(int $seconds): void
+  {
+    $this->timeout = $seconds;
   }
 
   /**

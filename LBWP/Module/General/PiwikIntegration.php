@@ -31,7 +31,7 @@ class PiwikIntegration extends \LBWP\Module\Base
   /**
    * @var string admin auth token for creating of sites and users
    */
-  const TOKEN_ADMIN_AUTH = 'b8736479f607eab93e56c3a8b111e479';
+  const TOKEN_ADMIN_AUTH = LBWP_MATOMO_ADMIN_AUTH_TOKEN;
   /**
    * @var string the admin api server for our installations
    */

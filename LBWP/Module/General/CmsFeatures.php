@@ -12,6 +12,7 @@ use LBWP\Module\Backend\S3Upload;
 use LBWP\Module\Forms\Component\Posttype;
 use LBWP\Module\Frontend\HTMLCache;
 use LBWP\Module\General\Cms\EraseUserData;
+use LBWP\Module\General\Cms\InboxForwarder;
 use LBWP\Module\General\Cms\PageSpeed;
 use LBWP\Module\General\Cms\SystemLog;
 use LBWP\Module\General\Cms\UsageBasedBilling;
@@ -28,6 +29,7 @@ use LBWP\Util\Multilang;
 use LBWP\Util\Strings;
 use LBWP\Util\WordPress;
 use WP_HTML_Tag_Processor;
+use WP_REST_Request;
 
 /**
  * This module holds serveral backend/frontend CMS features
@@ -618,8 +620,27 @@ class CmsFeatures extends \LBWP\Module\Base
   {
     register_rest_route('lbwp/core', 'inbox', array(
       'methods' => \WP_REST_Server::CREATABLE,
-      'callback' => array($this, 'runIncomingMailTrigger')
+      'callback' => array($this, 'runIncomingMailTrigger'),
+      'permission_callback' => array($this, 'isSignedInboxRequest')
     ));
+  }
+
+  /**
+   * Only the InboxForwarder may trigger incoming mail actions
+   * @param WP_REST_Request $request the inbox request
+   * @return bool true if the host-bound signature is valid
+   */
+  public function isSignedInboxRequest(WP_REST_Request $request): bool
+  {
+    $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+    $signature = (string) $request->get_header(InboxForwarder::SIGNATURE_HEADER);
+    $valid = InboxForwarder::verify($host, $signature);
+
+    if (!$valid) {
+      SystemLog::mDebug('rejected unsigned inbox request for ' . $host . ' from ' . ($_SERVER['REMOTE_ADDR'] ?? ''));
+    }
+
+    return $valid;
   }
 
   /**

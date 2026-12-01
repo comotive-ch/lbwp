@@ -16,6 +16,8 @@ use LBWP\Util\Date;
 use LBWP\Util\Multilang;
 use LBWP\Util\Strings;
 use LBWP\Util\WordPress;
+use LBWP\Module\General\Cms\SystemLog;
+use RuntimeException;
 
 /**
  * Provide the vast filter logic
@@ -796,12 +798,20 @@ abstract class Filter extends ACFBase
     $isSearch = true;
     $showResultInfo = false;
 
-    // Get embedder and chroma db
-    $embedder = Search::getChromaDbEmbedder();
-    $chroma = Search::getChromaDbCollection($embedder);
+    $searchClass = Search::getActiveClass();
+    $embedder = $searchClass::getChromaDbEmbedder();
+    $embeddings = $searchClass::getChromaDbQueryEmbedding($embedder, $search);
+    if ($embeddings === null) {
+      return array();
+    }
 
-    $embeddings = $embedder->embed($search, true);
-    $raw = $chroma->searchCollection($embeddings, static::$FILTER_CHROMADB_MAX_RESULTS, true);
+    try {
+      $chroma = $searchClass::getChromaDbCollection($embedder);
+      $raw = $chroma->searchCollection($embeddings, static::$FILTER_CHROMADB_MAX_RESULTS, true);
+    } catch (RuntimeException $e) {
+      SystemLog::add('Filter', 'error', 'chroma search failed: ' . $e->getMessage());
+      return array();
+    }
 
     // Filter results intelligently by distance
     if (!empty($raw['ids'][0])) {
@@ -862,13 +872,8 @@ abstract class Filter extends ACFBase
       // See if the filtered results really have the same post type
       if (count($filtered) > 0) {
         $db = WordPress::getDB();
-        $compare = $db->get_results("SELECT ID,post_type FROM {$db->posts} WHERE ID IN (" . implode(',', array_column($filtered, 'id')) . ")");
-        $filtered = array();
-        foreach ($compare as $result) {
-          if (in_array($result->post_type, static::$POST_TYPE)) {
-            $filtered[]['id'] = $result->ID;
-          }
-        }
+        $types = $db->get_results("SELECT ID,post_type FROM {$db->posts} WHERE ID IN (" . implode(',', array_map('intval', array_column($filtered, 'id'))) . ")", OBJECT_K);
+        $filtered = array_values(array_filter($filtered, fn($result) => isset($types[$result['id']]) && in_array($types[$result['id']]->post_type, static::$POST_TYPE)));
       }
     }
 

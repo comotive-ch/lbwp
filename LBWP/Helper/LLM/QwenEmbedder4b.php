@@ -108,6 +108,15 @@ class QwenEmbedder4b implements Embedder
   }
 
   /**
+   * @param int $seconds the request timeout in seconds
+   * @return void
+   */
+  public function setTimeout(int $seconds): void
+  {
+    $this->timeout = $seconds;
+  }
+
+  /**
    * Sends texts to the embeddings endpoint
    * @param array $texts list of strings
    * @return array embedding vectors sorted by their input index
@@ -115,6 +124,7 @@ class QwenEmbedder4b implements Embedder
   private function request(array $texts): array
   {
     $curl = $this->getCurlHandle();
+    curl_setopt($curl, CURLOPT_TIMEOUT, $this->timeout);
     curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode([
       'model' => self::MODEL,
       'input' => $texts
@@ -159,7 +169,6 @@ class QwenEmbedder4b implements Embedder
     $curl = curl_init($this->baseUrl . '/embeddings');
     curl_setopt($curl, CURLOPT_POST, true);
     curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($curl, CURLOPT_TIMEOUT, $this->timeout);
     curl_setopt($curl, CURLOPT_CONNECTTIMEOUT, 5);
     curl_setopt($curl, CURLOPT_TCP_KEEPALIVE, 1);
     curl_setopt($curl, CURLOPT_HTTPHEADER, [
