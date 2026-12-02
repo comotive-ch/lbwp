@@ -559,10 +559,10 @@ class WordPress
     $wpdb = self::getDb();
     $posttype = ArrayManipulation::forceArrayAndInclude($posttype);
     // Get id by simple query
-    $sql = 'SELECT ID FROM {sql:postTable} WHERE post_type IN("{raw:postTypes}") AND post_name = {postName}';
+    $sql = 'SELECT ID FROM {sql:postTable} WHERE post_type IN({postTypes}) AND post_name = {postName}';
     $postId = $wpdb->get_var(Strings::prepareSql($sql, array(
       'postTable' => $wpdb->posts,
-      'postTypes' => implode('","', $posttype),
+      'postTypes' => array_values($posttype),
       'postName' => $name
     )));
 
@@ -579,10 +579,10 @@ class WordPress
     $wpdb = self::getDb();
     $posttype = ArrayManipulation::forceArrayAndInclude($posttype);
     // Get id by simple query
-    $sql = 'SELECT ID FROM {sql:postTable} WHERE post_type IN("{raw:postTypes}") AND post_title = {postTitle}';
+    $sql = 'SELECT ID FROM {sql:postTable} WHERE post_type IN({postTypes}) AND post_title = {postTitle}';
     $postId = $wpdb->get_var(Strings::prepareSql($sql, array(
       'postTable' => $wpdb->posts,
-      'postTypes' => implode('","', $posttype),
+      'postTypes' => array_values($posttype),
       'postTitle' => $title
     )));
 
@@ -599,10 +599,10 @@ class WordPress
     $wpdb = self::getDb();
     $posttype = ArrayManipulation::forceArrayAndInclude($posttype);
     // Get id by simple query
-    $sql = 'SELECT ID FROM {sql:postTable} WHERE post_type IN("{raw:postTypes}") AND guid = {postGuid}';
+    $sql = 'SELECT ID FROM {sql:postTable} WHERE post_type IN({postTypes}) AND guid = {postGuid}';
     $postId = $wpdb->get_var(Strings::prepareSql($sql, array(
       'postTable' => $wpdb->posts,
-      'postTypes' => implode('","', $posttype),
+      'postTypes' => array_values($posttype),
       'postGuid' => $guid
     )));
 

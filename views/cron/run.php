@@ -9,16 +9,11 @@ if (PHP_SAPI !== 'cli') {
   exit;
 }
 
-// Change in passwd.php
-define('CRON_HASH', 'd6g483jd8743zt9ohg2oi4zt93houefhvgkjweho2iz0fvoe54nto2z6o4igou3gv89be40ufh9724hg9');
-define('LBWP_VIRTUAL_HOST_SALT', '3gnPGs98ejb4gSF|TsIt894bkjnkf6');
-
 // check the type parameter
 switch ($argv[1]) {
   case 'daily':
   case 'hourly':
   case 'test':
-  case 'passwd':
     $call = $argv[1] . '.php';
     $seconds = intval($argv[2]);
     break;
@@ -52,12 +47,11 @@ $res = mysqli_query($conn, '
 // go through all pages and call the desired cron
 while ($row = mysqli_fetch_assoc($res)) {
   if ($row['sit_assist_cron'] == 1) {
-    $salts = explode('|', LBWP_VIRTUAL_HOST_SALT);
-    $check = md5($salts[0] . $row['sit_url'] . $salts[1]);
-    $virtualQuery = '?lbwp_virtual_host=' . $row['sit_url'] . '&lbwp_virtual_host_hash=' . $check . '&key=' . MASTER_CRON_API_SECRET . '&hash=' . CRON_HASH;
+    $check = hash_hmac('sha256', $row['sit_url'], LBWP_VIRTUAL_HOST_SECRET);
+    $virtualQuery = '?lbwp_virtual_host=' . $row['sit_url'] . '&lbwp_virtual_host_hash=' . $check . '&key=' . MASTER_CRON_API_SECRET;
     $url = 'https://swi1-assist-lbwp.sdd1.ch/wp-content/plugins/lbwp/views/cron/' . $call . $virtualQuery;
   } else {
-    $url = 'https://' . $row['sit_url'] . '/wp-content/plugins/lbwp/views/cron/' . $call . '?key=' . MASTER_CRON_API_SECRET . '&hash=' . CRON_HASH;
+    $url = 'https://' . $row['sit_url'] . '/wp-content/plugins/lbwp/views/cron/' . $call . '?key=' . MASTER_CRON_API_SECRET;
   }
   $curl = curl_init($url);
   curl_setopt_array($curl, $options);

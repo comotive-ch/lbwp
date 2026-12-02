@@ -3,7 +3,7 @@ define('DOING_LBWP_CRON',true);
 require '../../../../../wp-load.php';
 
 // Check for the key to be valid
-if (!isset($_GET['key']) || $_GET['key'] !== MASTER_CRON_API_SECRET) {
+if (!is_string($_GET['key'] ?? null) || !hash_equals(MASTER_CRON_API_SECRET, $_GET['key'])) {
   header('HTTP/1.0 403 Forbidden');
   return;
 }

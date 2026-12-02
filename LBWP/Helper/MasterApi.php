@@ -83,8 +83,7 @@ class MasterApi
    */
   public static function callOnAssist($uri)
   {
-    $salts = explode('|', LBWP_VIRTUAL_HOST_SALT);
-    $check = md5($salts[0] . LBWP_HOST . $salts[1]);
+    $check = lbwpGetVirtualHostHash(LBWP_HOST);
     $uri = Strings::attachParam('lbwp_virtual_host', LBWP_HOST, $uri);
     $uri = Strings::attachParam('lbwp_virtual_host_hash', $check, $uri);
     // Call that on assist

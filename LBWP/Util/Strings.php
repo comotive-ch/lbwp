@@ -977,10 +977,9 @@ class Strings
   /**
    * Performs simple templating tasks typically used for SQL Statements.
    * Such a template will have placeholders with curly braces. Theses placeholders will be replaced by the values from the parameters array,
-   * where the key in the parameters array corresponds to the placeholder. The order of the placeholder does not matter,
-   * even when nested (i.e. a placeholder in a parameter value, where the nested placeholder can be defined in the parameters array)
-   *
-   * See test/PrepareSqlTemplateTest.php for PHPUnit tests.
+   * where the key in the parameters array corresponds to the placeholder. The order of the placeholder does not matter.
+   * Placeholders nested in {raw:…}/{sql:…} parameter values are resolved too, never those in escaped values.
+   * Never pass user input with the raw/sql modifier.
    *
    * @param string $sqlTemplate SQL Template: SQL String with {placeholder}'s, which will be replaced by the corresponding value from the associative $parameters array
    * @param array $parameters associative array where the key is the parameter name and the value is the value for that parameter (string, int, array of strings, array of ints)
@@ -988,70 +987,51 @@ class Strings
    */
   public static function prepareSql($sqlTemplate, array $parameters, $stripEmptyParameters = false)
   {
-    $sql = $sqlTemplate;
-    $foundPlaceholders = array();
+    $sql = self::replaceSqlPlaceholders((string) $sqlTemplate, $parameters, (bool) $stripEmptyParameters, 0);
 
-    // trick to get all placeholders from the template and the $parameters in one string ($parameters can hold values with placeholders)
-    $placeholderHaystack = $sqlTemplate . var_export($parameters, true);
-
-    $placeholderHaystackLength = strlen($placeholderHaystack);
-
-    // loop through the haystack and extract {placeholder}'s
-    for ($pos = strpos($placeholderHaystack, '{'); $pos !== false && $pos < $placeholderHaystackLength; $pos = strpos($placeholderHaystack, '{', $pos + 1)) {
-      if ($placeholderHaystack[$pos] == '{') {
-        $placeholderStart = ++$pos;
-        $placeholderEnd = strpos($placeholderHaystack, '}', $pos);
-        if ($placeholderEnd !== false) {
-          $foundPlaceholders[] = substr($placeholderHaystack, $placeholderStart, $placeholderEnd - $placeholderStart);
-        }
-      }
-    }
-
-    // loop through all found placeholders from the template and try to replace them with values from $parameters
-    foreach (array_unique($foundPlaceholders) as $foundPlaceholder) {
-
-      // determine if a modifier is used
-      if (strpos($foundPlaceholder, ':') !== false) {
-        list($parameterName, $modifier) = array_reverse(explode(':', $foundPlaceholder));
-      } else {
-        $parameterName = $foundPlaceholder;
-        $modifier = false;
-      }
-
-      // only do something if the key is defined in $parameters (i.e. isset, instead of array_key_exists, returns false with a null value...)
-      if (array_key_exists($parameterName, $parameters)) {
-        $modifiedParameterValue = $parameters[$parameterName];
-        // apply the modifiers
-        switch ($modifier) {
-          case 'sql':
-          case 'raw':
-            break;
-          case 'quote':
-          case 'escape':
-          default:
-            $modifiedParameterValue = self::escapeVar($modifiedParameterValue);
-            break;
-        }
-
-        // implode if the parameter value is an array
-        if (is_array($modifiedParameterValue)) {
-          $modifiedParameterValue = implode(',', $modifiedParameterValue);
-        }
-
-        // actual replacement
-        $sql = str_replace('{' . $foundPlaceholder . '}', $modifiedParameterValue, $sql);
-      } else if ($stripEmptyParameters) {
-
-        // if the placeholder does not exist in the parameter array, it will be stripped out, but only with $stripEmptyParameters=true (default is false)
-        $sql = str_replace('{' . $foundPlaceholder . '}', '', $sql);
-      }
-    }
-
-    // ltrim all lines (not required, but nice for phpunit)
     $sqlLines = explode(PHP_EOL, $sql);
     $sqlLines = array_map('ltrim', $sqlLines);
-    $sql = implode(PHP_EOL, $sqlLines);
-    return $sql;
+    return implode(PHP_EOL, $sqlLines);
+  }
+
+  /**
+   * Replaces the placeholders of a template in a single pass. Escaped values are never scanned for placeholders again,
+   * otherwise a value like 'x{raw:term}' would inject its own unescaped copy. Only raw/sql fragments (trusted SQL) may nest.
+   * @param string $sql the template or a raw fragment
+   * @param array $parameters the parameters by name
+   * @param bool $stripEmptyParameters remove placeholders without a parameter
+   * @param int $depth nesting depth of raw fragments
+   * @return string the replaced sql
+   */
+  protected static function replaceSqlPlaceholders(string $sql, array $parameters, bool $stripEmptyParameters, int $depth): string
+  {
+    return preg_replace_callback('/\{([^{}]*)\}/', function (array $match) use ($parameters, $stripEmptyParameters, $depth) {
+      $modifier = false;
+      $parameterName = $match[1];
+      if (str_contains($parameterName, ':')) {
+        [$parameterName, $modifier] = array_reverse(explode(':', $parameterName));
+      }
+
+      if (!array_key_exists($parameterName, $parameters)) {
+        return $stripEmptyParameters ? '' : $match[0];
+      }
+
+      $value = $parameters[$parameterName];
+      $isRaw = $modifier === 'sql' || $modifier === 'raw';
+      if (!$isRaw) {
+        $value = self::escapeVar($value);
+      }
+      if (is_array($value)) {
+        $value = implode(',', $value);
+      }
+
+      $value = (string) $value;
+      if ($isRaw && $depth < 5) {
+        $value = self::replaceSqlPlaceholders($value, $parameters, $stripEmptyParameters, $depth + 1);
+      }
+
+      return $value;
+    }, $sql) ?? '';
   }
 
   /**

@@ -29,7 +29,7 @@ class Export extends Component
   {
     add_action('admin_menu', array($this, 'addSubmenuPage'));
     add_action('admin_init', array($this, 'maybeRunExport'));
-    add_action('wp', array($this, 'maybeRunExportExternal'));
+    //add_action('wp', array($this, 'maybeRunExportExternal'));
 
     if(is_user_logged_in() && user_can(get_current_user_id(), 'manage_woocommerce')){
       add_filter('woocommerce_rest_check_permissions', '__return_true');

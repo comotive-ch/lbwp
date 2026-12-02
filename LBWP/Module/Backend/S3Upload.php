@@ -311,16 +311,33 @@ class S3Upload extends \LBWP\Module\Base
   public function uploadLocalFile($file, $skipMaxImageSize = false)
   {
     // Move the file to a local temp path
+    if (File::hasExecutableExtension(basename(str_replace('\\', '/', $file['name'])))) {
+      SystemLog::add('S3Upload', 'security', 'Rejected executable upload', $file['name']);
+      return '';
+    }
+
     $localFile = $this->moveUploadedFile($file['tmp_name'], $file['name']);
     // Create the url
     $s3Path = '/' . time() . '/' . File::getFileOnly($localFile);
     $s3Url = $this->changeUploadUrl('') . $s3Path;
-    // Do the upload
-    if ($this->handleUpload($localFile, $s3Url, $file['type'], $skipMaxImageSize)) {
-      return $s3Url;
+    $uploaded = $this->handleUpload($localFile, $s3Url, $this->getServerMimeType($localFile), $skipMaxImageSize);
+    // The local copy lies in the public web root and would stay reachable there, even for private (secure) uploads
+    if (is_file($localFile)) {
+      unlink($localFile);
     }
 
-    return '';
+    return $uploaded ? $s3Url : '';
+  }
+
+  /**
+   * The client-sent type of $_FILES can't be trusted (e.g. text/html for a .pdf), so derive it from the extension
+   * @param string $file the local file path
+   * @return string the mime type, octet-stream if unknown
+   */
+  protected function getServerMimeType(string $file): string
+  {
+    $type = wp_check_filetype(basename($file));
+    return is_string($type['type']) && $type['type'] !== '' ? $type['type'] : 'application/octet-stream';
   }
 
   /**

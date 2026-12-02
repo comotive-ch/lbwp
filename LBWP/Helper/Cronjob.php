@@ -18,6 +18,48 @@ class Cronjob
    */
   const CONFIRM_HASH = 'M8Snqz3Le8DmAyC9D4EmhTzD39';
   /**
+   * Path of the job runner, called by the master cron (key) or by administrators (nonce)
+   */
+  const string JOB_VIEW = '/wp-content/plugins/lbwp/views/cron/job.php';
+  /**
+   * Nonce action prefix for manually started jobs, suffixed with the identifier
+   */
+  const string MANUAL_NONCE_PREFIX = 'lbwp_manual_job_';
+
+  /**
+   * The master cron authenticates with the key, administrators with a nonce (so a link in a phishing mail can't run jobs)
+   * @return bool true if the current job.php request may run
+   */
+  public static function isAuthorizedJobRequest(): bool
+  {
+    $key = $_GET['key'] ?? null;
+    if (is_string($key) && defined('MASTER_CRON_API_SECRET') && hash_equals(MASTER_CRON_API_SECRET, $key)) {
+      return true;
+    }
+
+    $nonce = $_GET['_wpnonce'] ?? null;
+    $identifier = $_REQUEST['identifier'] ?? null;
+    if (!is_string($nonce) || !is_string($identifier)) {
+      return false;
+    }
+
+    return current_user_can('administrator') && wp_verify_nonce($nonce, self::MANUAL_NONCE_PREFIX . $identifier) !== false;
+  }
+
+  /**
+   * Url for an administrator to run a job manually, never contains the master cron key
+   * @param string $identifier the job identifier (runs the cron_job_$identifier action)
+   * @param array $params additional query parameters for the job
+   * @return string the nonce protected relative url (not escaped)
+   */
+  public static function getManualJobUrl(string $identifier, array $params = []): string
+  {
+    unset($params['key']);
+    $params['identifier'] = $identifier;
+    $params['_wpnonce'] = wp_create_nonce(self::MANUAL_NONCE_PREFIX . $identifier);
+    return add_query_arg(urlencode_deep($params), self::JOB_VIEW);
+  }
+  /**
    * Creates one or more jobs to be executed
    * @param array $jobs array of timestamp=>identifier
    * @param int $single 0/1 if only one cron should be registered max

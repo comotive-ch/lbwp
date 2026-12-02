@@ -11,6 +11,49 @@ use LBWP\Module\General\Cms\SystemLog;
  */
 class File
 {
+  /**
+   * Extensions a web server or php-fpm (.user.ini) might execute or interpret
+   */
+  const array EXECUTABLE_EXTENSIONS = [
+    'php', 'php3', 'php4', 'php5', 'php7', 'php8', 'phtml', 'pht', 'phps', 'phar', 'htaccess', 'ini',
+    'cgi', 'pl', 'py', 'sh', 'asp', 'aspx', 'jsp', 'exe', 'bat', 'cmd', 'com',
+  ];
+  /**
+   * Extensions a browser renders as active content (phishing pages, stored xss)
+   */
+  const array ACTIVE_CONTENT_EXTENSIONS = [
+    'html', 'htm', 'shtml', 'shtm', 'xhtml', 'xht', 'mht', 'mhtml', 'svg', 'svgz', 'xml', 'xsl', 'xslt',
+    'js', 'mjs', 'swf', 'hta',
+  ];
+
+  /**
+   * Checks whether a file name has an extension that must never be accepted from public uploads
+   * @param string $filename the file name or path
+   * @return bool true if the extension is executable or active content
+   */
+  public static function hasUnsafeUploadExtension(string $filename): bool
+  {
+    return self::hasExecutableExtension($filename) || in_array(self::getLowerExtension($filename), self::ACTIVE_CONTENT_EXTENSIONS, true);
+  }
+
+  /**
+   * Checks whether a file name has an extension a server might execute, never valid for any upload
+   * @param string $filename the file name or path
+   * @return bool true if the extension is executable
+   */
+  public static function hasExecutableExtension(string $filename): bool
+  {
+    return in_array(self::getLowerExtension($filename), self::EXECUTABLE_EXTENSIONS, true);
+  }
+
+  /**
+   * @param string $filename the file name or path
+   * @return string the lowercase extension without dot, empty if none
+   */
+  protected static function getLowerExtension(string $filename): string
+  {
+    return strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+  }
 
 	/**
 	 * Extension eines Files zurückgeben inklusive . am Anfang

@@ -9,7 +9,6 @@ if (PHP_SAPI !== 'cli') {
   exit;
 }
 
-define('LBWP_VIRTUAL_HOST_SALT', '3gnPGs98ejb4gSF|TsIt894bkjnkf6');
 
 // Basic options to call the actual cronjob
 $options = array(
@@ -60,8 +59,7 @@ while ($row = mysqli_fetch_assoc($res)) {
   if (!in_array($key, $executedJobs)) {
     // Decide if cron should run on assist or load balanced
     if (in_array($row['job_site'], $assistCronSites)) {
-      $salts = explode('|', LBWP_VIRTUAL_HOST_SALT);
-      $check = md5($salts[0] . $row['job_site'] . $salts[1]);
+      $check = hash_hmac('sha256', $row['job_site'], LBWP_VIRTUAL_HOST_SECRET);
       $virtualQuery = 'lbwp_virtual_host=' . $row['job_site'] . '&lbwp_virtual_host_hash=' . $check . '&jobId=' . $row['job_id'] . '&key=' . MASTER_CRON_API_SECRET . '&&identifier=' . $row['job_identifier'];
       $url = 'https://swi1-assist-lbwp.sdd1.ch/wp-content/plugins/lbwp/views/cron/job.php?' . $virtualQuery;
     } else {

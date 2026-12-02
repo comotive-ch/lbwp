@@ -337,7 +337,7 @@ class Upload extends Base
       $originalName = $_FILES['file']['name'];
       $ext = strtolower(substr(File::getExtension($originalName), 1));
       // Immediately inform, if the file type doesn't match
-      if (!in_array($ext, $config['filetypes'])) {
+      if (!in_array($ext, $config['filetypes']) || File::hasUnsafeUploadExtension($originalName)) {
         $result['message'] = __('Dieses Dateiformat ist nicht erlaubt', 'lbwp');
         return $result;
       }

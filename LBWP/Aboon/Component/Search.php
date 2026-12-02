@@ -13,6 +13,7 @@ use LBWP\Util\Date;
 use LBWP\Util\File;
 use LBWP\Util\Strings;
 use LBWP\Util\WordPress;
+use LBWP\Helper\Cronjob;
 use LBWP\Helper\LLM\ChromaDB;
 use LBWP\Helper\LLM\E5MultilangSmall;
 use LBWP\Helper\LLM\Embedder;
@@ -730,7 +731,7 @@ class Search extends ACFBase
     $page = intval($_GET['page']) + 1;
     echo '
       Finished ' . count($raw) . ' rows into ' . esc_html($chroma->getCollectionName()) . ' in ' . number_format($time, 4) . ' seconds
-      <a href="/wp-content/plugins/lbwp/views/cron/job.php?identifier=bulk_import_index_to_chromadb&key=' . MASTER_CRON_API_SECRET . '&embedder=' . $embedderKey . '&page=' . $page . '&limit=' . $limit . '">Run next page (' . $page . ')</a>
+      <a href="' . esc_url(Cronjob::getManualJobUrl('bulk_import_index_to_chromadb', ['embedder' => $embedderKey, 'page' => $page, 'limit' => $limit])) . '">Run next page (' . $page . ')</a>
     ';
   }
 
@@ -976,7 +977,7 @@ class Search extends ACFBase
 
     echo '
       Updated ' . count($rows) . ' rows' . ($useChroma ? ' (incl. chroma)' : '') . '
-      <a href="/wp-content/plugins/lbwp/views/cron/job.php?identifier=manual_update_search_index_meta&key=' . MASTER_CRON_API_SECRET . '&page=' . ($page + 1) . '&limit=' . $limit . '">Run next page (' . ($page + 1) . ')</a>
+      <a href="' . esc_url(Cronjob::getManualJobUrl('manual_update_search_index_meta', ['page' => $page + 1, 'limit' => $limit])) . '">Run next page (' . ($page + 1) . ')</a>
     ';
   }
 
@@ -1813,26 +1814,24 @@ class Search extends ACFBase
       $term = str_replace(array('+','*'), '', $term);
       $sql = '
         SELECT id, ( 
-            (title LIKE "{raw:term}%")*4 + 
-            (content LIKE "%{raw:term}%")*2 + 
-            (excerpt LIKE "%{raw:term}%")*2 + 
-            (meta LIKE "%{raw:term}%")*1 + 
-            (plurals LIKE "%{raw:term}%")*1 + 
-            (title LIKE "%{raw:term}%")*3
+            (title LIKE {termStart})*4 + 
+            (content LIKE {termContains})*2 + 
+            (excerpt LIKE {termContains})*2 + 
+            (meta LIKE {termContains})*1 + 
+            (plurals LIKE {termContains})*1 + 
+            (title LIKE {termContains})*3
           ) AS relevance
         FROM ' . $db->prefix . 'lbwp_text_index
-        WHERE (title LIKE "{raw:term}%" 
-           OR title LIKE "%{raw:term}%" 
-           OR meta LIKE "%{raw:term}%" 
-           OR content LIKE "%{raw:term}%" 
-           OR plurals LIKE "%{raw:term}%" 
-           OR excerpt LIKE "%{raw:term}%")
+        WHERE (title LIKE {termStart} 
+           OR title LIKE {termContains} 
+           OR meta LIKE {termContains} 
+           OR content LIKE {termContains} 
+           OR plurals LIKE {termContains} 
+           OR excerpt LIKE {termContains})
            ' . $postsNotInSql . '
         ORDER BY relevance DESC
       ';
-      $raw = $db->get_results(Strings::prepareSql($sql, array(
-        'term' => $term
-      )));
+      $raw = $db->get_results(Strings::prepareSql($sql, self::getLikeParameters($term)));
     }
 
     if (count($raw) == 0) {
@@ -1882,19 +1881,17 @@ class Search extends ACFBase
       $term = str_replace(array('+','*'), '', $term);
       $sql = '
         SELECT id, ( 
-            (title LIKE "%{raw:term}%")*3 + 
-            (synonyms LIKE "%{raw:term}%")*2 + 
-            (plurals LIKE "%{raw:term}%")*1
+            (title LIKE {termContains})*3 + 
+            (synonyms LIKE {termContains})*2 + 
+            (plurals LIKE {termContains})*1
           ) AS relevance
         FROM ' . $db->prefix . 'lbwp_text_index
-        WHERE title LIKE "%{raw:term}%" 
-           OR synonyms LIKE "%{raw:term}%" 
-           OR plurals LIKE "%{raw:term}%" 
+        WHERE title LIKE {termContains} 
+           OR synonyms LIKE {termContains} 
+           OR plurals LIKE {termContains} 
         ORDER BY relevance DESC
       ';
-      $raw = $db->get_results(Strings::prepareSql($sql, array(
-        'term' => $term
-      )));
+      $raw = $db->get_results(Strings::prepareSql($sql, self::getLikeParameters($term)));
     }
 
     // For compat with custom sorts still build groups 1,2,3
@@ -1921,6 +1918,16 @@ class Search extends ACFBase
     self::applyWhitelistRetractions($productIds, $filter);
 
     return array_map('intval', $productIds);
+  }
+
+  /**
+   * @param string $term the search term
+   * @return array escaped LIKE patterns for prepareSql: termStart (prefix match) and termContains
+   */
+  protected static function getLikeParameters(string $term): array
+  {
+    $like = WordPress::getDb()->esc_like($term);
+    return ['termStart' => $like . '%', 'termContains' => '%' . $like . '%'];
   }
 
   /**
