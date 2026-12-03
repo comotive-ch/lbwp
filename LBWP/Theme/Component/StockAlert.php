@@ -326,7 +326,7 @@ class StockAlert extends ACFBase
   {
     WordPress::registerType(self::POST_TYPE, __('Lagerbenachrichtigung', 'lbwp'), __('Lagerbenachrichtigungen', 'lbwp'), [
       'labels' => [
-        'menu_name' => __('Lagerbenachrichtigung', 'lbwp'),
+        'menu_name' => __('Lagermails', 'lbwp'),
         'all_items' => __('Abonnenten', 'lbwp'),
         'search_items' => __('E-Mail suchen', 'lbwp'),
         'not_found' => __('Keine Abonnenten gefunden', 'lbwp')

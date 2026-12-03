@@ -7,6 +7,7 @@ use LBWP\Module\Backend\S3Upload;
 use LBWP\Util\ArrayManipulation;
 use LBWP\Util\Strings;
 use LBWP\Util\WordPress;
+use PasswordHash;
 use WP_HTML_Tag_Processor;
 
 /**
@@ -297,6 +298,58 @@ class SecureAssets
   {
     $meta = ArrayManipulation::forceArray(wp_get_attachment_metadata($id));
     return isset($meta['secured_asset']) && $meta['secured_asset'] == 1;
+  }
+
+  /**
+   * Proxy keys are relative to ASSET_KEY/files/ and must never leave it, as other customers share the bucket
+   * @param mixed $key the key as given to the file proxy
+   * @return bool true if the key is a plain relative object path
+   */
+  public static function isValidProxyKey(mixed $key): bool
+  {
+    if (!is_string($key) || $key === '' || strlen($key) > 1024) {
+      return false;
+    }
+
+    if ($key[0] === '/' || str_contains($key, '\\') || preg_match('/[\x00-\x1F\x7F]/', $key)) {
+      return false;
+    }
+
+    foreach (explode('/', $key) as $segment) {
+      if ($segment === '' || $segment === '.' || $segment === '..') {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  /**
+   * Checks the postpass cookie against the passwords of published password protected posts, like post_password_required
+   * @return bool true if the cookie proves knowledge of one of those passwords
+   */
+  public static function hasValidPostPassCookie(): bool
+  {
+    $hash = wp_unslash($_COOKIE['wp-postpass_' . COOKIEHASH] ?? '');
+    if (!is_string($hash) || !str_starts_with($hash, '$P$B')) {
+      return false;
+    }
+
+    $db = WordPress::getDb();
+    $passwords = $db->get_col('
+      SELECT DISTINCT post_password FROM ' . $db->posts . '
+      WHERE post_password != "" AND post_status = "publish"
+    ');
+
+    require_once ABSPATH . WPINC . '/class-phpass.php';
+    $hasher = new PasswordHash(8, true);
+    foreach ($passwords as $password) {
+      if ($hasher->CheckPassword($password, $hash)) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   /**
