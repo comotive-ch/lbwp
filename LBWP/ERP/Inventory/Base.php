@@ -149,7 +149,7 @@ class Base extends ACFBase
     return rest_ensure_response(array(
       'status' => 'OK',
       'post_id' => $postId,
-      'edit_url' => get_edit_post_link($postId, ''),
+      'edit_url' => admin_url('post.php?post=' . $postId . '&action=edit'),
       'resolved_items' => count($rows) - count($unresolvedSkus),
       'unresolved_skus' => $unresolvedSkus,
     ));

@@ -655,7 +655,7 @@ msgid "Bitte versuchen Sie, den gewünschten Inhalt über die Navigation oder <a
 msgstr "Veuillez essayer d'atteindre le contenu souhaité via la navigation ou la <a href=\"%s\">page d'accueil</a>."
 
 msgid "Deine %s"
-msgstr ""
+msgstr "Vos %s"
 
 msgid "Sie können Ihre Daten hier bearbeiten."
 msgstr "Vous pourvez modifier vos données ici."
@@ -742,7 +742,7 @@ msgstr "Liste de souhaits"
 
 #: LBWP/Aboon/Component/Watchlist.php
 msgid "Merklisten"
-msgstr "Listes de souhaits"
+msgstr "listes de souhaits"
 
 #: LBWP/Aboon/Component/Watchlist.php
 msgid "Aktive %s"
