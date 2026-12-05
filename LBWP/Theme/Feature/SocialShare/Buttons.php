@@ -55,6 +55,9 @@ class Buttons
       ),
       SocialApis::BLUESKY => array(
         'class' => '\LBWP\Theme\Feature\SocialShare\Button\Bluesky'
+      ),
+      SocialApis::COPY_LINK => array(
+        'class' => '\LBWP\Theme\Feature\SocialShare\Button\CopyLink'
       )
     ),
     // Button order (likely to be overridden)
@@ -79,7 +82,8 @@ class Buttons
     SocialApis::EMAIL => 'E-Mail',
     SocialApis::WHATSAPP => 'WhatsApp',
     SocialApis::PINTEREST => 'Pinterest',
-    SocialApis::BLUESKY => 'Bluesky'
+    SocialApis::BLUESKY => 'Bluesky',
+    SocialApis::COPY_LINK => 'Link kopieren'
   );
   /**
    * @var string option name for settings

@@ -543,7 +543,16 @@ class Coupons extends Component
     return $views;
   }
 
-  private function importCoupons(){
+  /**
+   * Import coupons from an uploaded xlsx, with raised limits as one request may create thousands of coupons
+   * @return void
+   */
+  private function importCoupons(): void
+  {
+    set_time_limit(1800);
+    ini_set('memory_limit', '2048M');
+    wp_defer_term_counting(true);
+
     require_once ABSPATH . '/wp-content/plugins/lbwp/resources/libraries/phpspreadsheet/vendor/autoload.php';
 
     $inputFile = $_FILES['import-coupons-file']['tmp_name'];
@@ -589,6 +598,7 @@ class Coupons extends Component
       }
     }
 
+    wp_defer_term_counting(false);
     wp_admin_notice(sprintf('%d Gutscheine wurden importiert', $created), array('type' => 'success'));
     if (count($warnings) > 0) {
       wp_admin_notice(implode('<br>', array_map('esc_html', $warnings)), array('type' => 'warning'));

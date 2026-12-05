@@ -34,6 +34,7 @@ class SocialApis
   const WHATSAPP = 'whatsapp';
   const PINTEREST = 'pinterest';
   const BLUESKY = 'bluesky';
+  const COPY_LINK = 'copyLink';
   /**
    * @var string additional constants
    */

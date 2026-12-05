@@ -796,3 +796,11 @@ msgstr "We have completed your order. It is now ready for pickup or has been han
 #: wp-content/themes/flatsome-child/woocommerce/emails/pp_customer-completed-order.php
 msgid "Vielen Dank nochmals für Ihre Bestellung."
 msgstr "Thank you once again for your order."
+
+#: wp-content/plugins/lbwp/LBWP/Theme/Feature/SocialShare/Button/CopyLink.php
+msgid "Link kopieren"
+msgstr "Copy link"
+
+#: wp-content/plugins/lbwp/LBWP/Theme/Feature/SocialShare/Button/CopyLink.php
+msgid "Link ist kopiert"
+msgstr "Link copied"

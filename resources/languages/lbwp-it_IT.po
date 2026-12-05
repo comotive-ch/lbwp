@@ -637,7 +637,7 @@ msgid "Per E-Mail versenden"
 msgstr "E-Mail"
 
 msgid "Drucken"
-msgstr "Copia"
+msgstr "Stampa"
 
 msgid "Auf folgenden Seiten wurde dieser Beitrag verlinkt (Pingback)"
 msgstr ""
@@ -837,3 +837,11 @@ msgstr "No"
 #: wp-content/themes/mobilesport/src/Mobilesport/Component/UxSurvey.php
 msgid "UX-Umfrage"
 msgstr "Sondaggio UX"
+
+#: wp-content/plugins/lbwp/LBWP/Theme/Feature/SocialShare/Button/CopyLink.php
+msgid "Link kopieren"
+msgstr "Copia link"
+
+#: wp-content/plugins/lbwp/LBWP/Theme/Feature/SocialShare/Button/CopyLink.php
+msgid "Link ist kopiert"
+msgstr "Link copiato"

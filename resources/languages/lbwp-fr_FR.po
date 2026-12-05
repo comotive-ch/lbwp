@@ -927,3 +927,11 @@ msgstr "Non"
 #: wp-content/themes/mobilesport/src/Mobilesport/Component/UxSurvey.php
 msgid "UX-Umfrage"
 msgstr "Sondage UX"
+
+#: wp-content/plugins/lbwp/LBWP/Theme/Feature/SocialShare/Button/CopyLink.php
+msgid "Link kopieren"
+msgstr "Copier le lien"
+
+#: wp-content/plugins/lbwp/LBWP/Theme/Feature/SocialShare/Button/CopyLink.php
+msgid "Link ist kopiert"
+msgstr "Lien copié"

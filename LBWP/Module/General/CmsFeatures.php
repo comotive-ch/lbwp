@@ -284,6 +284,15 @@ class CmsFeatures extends \LBWP\Module\Base
   }
 
   /**
+   * Hides the "confirm use of weak password" checkbox, so core keeps the submit button disabled for weak passwords.
+   * @return void
+   */
+  public function hideWeakPasswordConfirmation(): void
+  {
+    echo '<style>.pw-weak { display: none !important; }</style>';
+  }
+
+  /**
    * @return void
    */
   public function allowSpecialFileTypesClientside() {
@@ -526,6 +535,8 @@ class CmsFeatures extends \LBWP\Module\Base
     add_filter('wpseo_enable_xml_sitemap_transient_caching', '__return_true');
     add_action('rest_api_init', array($this, 'registerApiEndpoints'));
     add_action('wp_login', array($this, 'logLastLogin'), 10, 2);
+    add_action('admin_head', [$this, 'hideWeakPasswordConfirmation']);
+    add_action('login_head', [$this, 'hideWeakPasswordConfirmation']);
     add_action('wp_footer', array($this, 'preventPreviewContentCaching'));
     add_filter('script_loader_tag', array($this, 'filterScripts'), 10, 2);
     // ACF v3 enforcement and renaming the untranslated button
