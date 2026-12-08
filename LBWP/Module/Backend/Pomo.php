@@ -259,9 +259,10 @@ class Pomo extends \LBWP\Module\Base
     $pomoStrings = $this->getPomoStrings();
     foreach ($overrides as $overrideKey => $override) {
 			$inputName = 'pomo-override[' . htmlentities($overrideKey) . ']';
+      $pomoEntry = $pomoStrings[$override['key'] ?? ''] ?? null;
       $overridesHtml .= '<tr>
-          <td>' . $pomoStrings[$override['key']]->plugin . '</td>
-          <td>' . $pomoStrings[$override['key']]->lang . '</td>
+          <td>' . ($pomoEntry !== null ? esc_html($pomoEntry->plugin) : '') . '</td>
+          <td>' . ($pomoEntry !== null ? esc_html($pomoEntry->lang) : '') . '</td>
           <td>' . esc_html($override['key']) . '</td>
           <td>
             <input type="text" name="' . $inputName . '[string]" value="' . esc_attr($override['string']) . '"/>
@@ -348,7 +349,11 @@ class Pomo extends \LBWP\Module\Base
       WordPress::sendJsonResponse(array());
     }
 
-    $searched = $_POST['searched'];
+    $searched = (string) ($_POST['searched'] ?? '');
+    if (strlen($searched) === 0) {
+      WordPress::sendJsonResponse(array());
+    }
+
     $strings = $this->getPomoStrings();
     $matches = array();
 
@@ -363,9 +368,11 @@ class Pomo extends \LBWP\Module\Base
       if ($keyFound || stripos($strKey, $searched) !== false || $origFound) {
         $display = !$keyFound && $origFound ? $strData->original : $strData->key;
         $display = (strlen($display) == 0) ? $strKey : $display;
+        // The strings come from a remote CDN file, they are escaped like any other user data.
+        // The search term is quoted, Strings::wrap builds a regex pattern from it.
         $matches[] = '<div class="search-result">' .
-          '<p>' . Strings::wrap($display, $searched, '<span>', '</span>') . ' (' . $strData->plugin . ')' . '</p>' .
-          '<div class="add-override button" data-override="' . htmlentities(json_encode(array($display, $strData->plugin, $strData->lang, $strData->key))) . '">Hinzufügen</div>' .
+          '<p>' . Strings::wrap(esc_html($display), $searched, '<span>', '</span>') . ' (' . esc_html($strData->plugin) . ')' . '</p>' .
+          '<div class="add-override button" data-override="' . esc_attr(json_encode(array($display, $strData->plugin, $strData->lang, $strData->key), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) . '">Hinzufügen</div>' .
           '</div>';
       }
     }

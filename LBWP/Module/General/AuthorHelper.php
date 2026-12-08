@@ -149,6 +149,12 @@ class AuthorHelper extends \LBWP\Module\Base
   {
     $userId = intval($_POST['user_id']);
 
+    // Only the user herself or an administrator may save these options, otherwise any
+    // profile update could overwrite the meta of another user (IDOR)
+    if ($userId !== get_current_user_id() && !current_user_can('manage_options')) {
+      return;
+    }
+
     // Save the author image id
     if ($userId > 0 && isset($_POST['author-image-id'])) {
       $authorImageId = intval($_POST['author-image-id']);

@@ -447,15 +447,15 @@ class Breadcrumb
     }
     $class .= '"';
 
-    echo '<li' . $class . ' itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem" data-id="' . $element['id'] . '">';
+    echo '<li' . $class . ' itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem" data-id="' . esc_attr($element['id']) . '">';
 
     $this->displayPrepostfix('prefix', $element['type']);
 
     if ($element['link'] != '') {
       if ($this->options['classes_on_links'] == false) {
-        echo '<a href="' . $element['link'] . '" itemprop="item">';
+        echo '<a href="' . esc_url($element['link']) . '" itemprop="item">';
       } else {
-        echo '<a' . $class . ' href="' . $element['link'] . '" itemprop="item">';
+        echo '<a' . $class . ' href="' . esc_url($element['link']) . '" itemprop="item">';
       }
     }
 
@@ -483,18 +483,18 @@ class Breadcrumb
   public function displayTitle($title)
   {
     if ($this->options['title']['max_length'] == 0) {
-      echo $title;
+      echo esc_html($title);
       return;
     }
     // if there is html in the title, skip too
     if (strpos($title, '<') !== false) {
-      echo $title;
+      echo wp_kses_post($title);
       return;
     }
 
     $title = Strings::chopString($title, $this->options['title']['max_length'], true, '...');
 
-    echo $title;
+    echo esc_html($title);
   }
 
   /**

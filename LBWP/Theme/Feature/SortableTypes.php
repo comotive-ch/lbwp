@@ -74,6 +74,9 @@ class SortableTypes
         // Add our own script to handle the actrual work
         $path = File::getResourceUri() . '/js/components/lbwp-sortable-types.js';
         wp_enqueue_script('sortable-types-js', $path, array('jquery-multisort'), LbwpCore::REVISION);
+        wp_localize_script('sortable-types-js', 'lbwpSortableTypesData', array(
+          'nonce' => wp_create_nonce('lbwp_sortable_types_order'),
+        ));
       }
     }
   }
@@ -83,12 +86,17 @@ class SortableTypes
    */
   public function saveItemOrder()
   {
+    // Verify the nonce of the sortable types script
+    if (!isset($_POST['nonce']) || wp_verify_nonce($_POST['nonce'], 'lbwp_sortable_types_order') === false) {
+      WordPress::sendJsonResponse(array('success' => false));
+    }
+
     if (isset($_POST['packages']) && is_array($_POST['packages'])) {
       foreach ($_POST['packages'] as $package) {
         $id = intval($package['id']);
         $order = intval($package['order']);
-        // Only save if both are above zero
-        if ($id > 0 && $order > 0) {
+        // Only save if both are above zero and the user may edit the post
+        if ($id > 0 && $order > 0 && current_user_can('edit_post', $id)) {
           // Save directl to database and flush post cache afterwards
           $db = WordPress::getDb();
           $db->update(
@@ -179,17 +187,17 @@ class SortableTypes
         $image = '
           <div class="attachment-preview">
             <div class="thumbnail">
-              <div class="centered"><img src="' . $url . '" alt="' . $item->post_title . '"></div>
+              <div class="centered"><img src="' . esc_url($url) . '" alt="' . esc_attr($item->post_title) . '"></div>
             </div>
           </div>
         ';
       }
 
       $html .= '
-        <li class="attachment save-ready" data-order="' . $item->menu_order . '" data-id="' . $item->ID . '">
+        <li class="attachment save-ready" data-order="' . intval($item->menu_order) . '" data-id="' . $item->ID . '">
           ' . $image . '
           <div class="attachment-title">
-            <span>' . apply_filters('sortabletype_' . $item->post_type . '_item_title', $item->post_title, $item) . '</span>
+            <span>' . wp_kses_post(apply_filters('sortabletype_' . $item->post_type . '_item_title', $item->post_title, $item)) . '</span>
           </div>
           <button type="button" class="button-link check" tabindex="-1">
             <span class="media-modal-icon"></span>

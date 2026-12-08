@@ -49,7 +49,8 @@ class ProvideDefaultTranslation
   {
     if (isset($_GET['from_post']) && intval($_GET['from_post']) > 0) {
       $translatedPost = get_post($_GET['from_post']);
-      if ($translatedPost instanceof \WP_Post) {
+      // Only leak content of posts the current user may edit
+      if ($translatedPost instanceof \WP_Post && current_user_can('edit_post', $translatedPost->ID)) {
         return $translatedPost->post_title;
       }
     }
@@ -65,7 +66,8 @@ class ProvideDefaultTranslation
   {
     if (isset($_GET['from_post']) && intval($_GET['from_post']) > 0) {
       $translatedPost = get_post($_GET['from_post']);
-      if ($translatedPost instanceof \WP_Post) {
+      // Only leak content of posts the current user may edit
+      if ($translatedPost instanceof \WP_Post && current_user_can('edit_post', $translatedPost->ID)) {
         return $translatedPost->post_content;
       }
     }
@@ -81,7 +83,8 @@ class ProvideDefaultTranslation
   {
     if (isset($_GET['from_post']) && intval($_GET['from_post']) > 0) {
       $translatedPost = get_post($_GET['from_post']);
-      if ($translatedPost instanceof \WP_Post) {
+      // Only leak content of posts the current user may edit
+      if ($translatedPost instanceof \WP_Post && current_user_can('edit_post', $translatedPost->ID)) {
         return $translatedPost->post_excerpt;
       }
     }

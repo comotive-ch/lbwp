@@ -36,7 +36,19 @@ class AuthSecurity extends ACFBase
 	const TRUSTED_DEVICES_META = 'aboon-2f-auth-devices';
 
 	/**
-	 * Salt used for generating the device hashes
+	 * Max number of 2FA code requests allowed per IP within the rate limit window
+	 */
+	const int CODE_REQUEST_RATE_LIMIT = 10;
+
+	/**
+	 * Rate limit window for 2FA code requests per IP, in seconds
+	 */
+	const int CODE_REQUEST_RATE_WINDOW = 600;
+
+	/**
+	 * Salt used for generating the device hashes. Can be overridden by defining the
+	 * AUTHSECURITY_TOKEN_SALT constant in wp-config, the hardcoded value below is a
+	 * legacy fallback until the salt is rotated.
 	 */
 	const TRUSTED_DEVICES_SALT = 
 		'HFP4sdKIi(*_~^Eq|i>QZ(ez)7A<aF +TrAfxbi7:dQ5!N}r9IybAE)mo>)]]=,
@@ -181,7 +193,13 @@ class AuthSecurity extends ACFBase
    */
   public function checkUserAuth()
   {
-    $email = $_POST['data']['email'];
+    // This endpoint is reachable without auth, rate limit it per IP to prevent
+    // mail spam and user enumeration abuse
+    if (!$this->takeCodeRequestRateLimitSlot()) {
+      wp_send_json(false);
+    }
+
+    $email = isset($_POST['data']['email']) ? sanitize_email(wp_unslash($_POST['data']['email'])) : '';
 
     // Return if it's not an email
     if (!Strings::isEmail($email)) {
@@ -198,7 +216,7 @@ class AuthSecurity extends ACFBase
     // Start authentication process and return true to display the auth field
     if ($this->authIsOutDated($user->ID) || !$this->isTrustedDevice($user->ID, $email)) {
       // Generate code
-      $code = Strings::getRandom(8);
+      $code = self::getSecureAuthCode(8);
       update_user_meta($user->ID, self::AUTH_NAME, $code);
 
       // send mail
@@ -221,6 +239,41 @@ class AuthSecurity extends ACFBase
 
     wp_send_json(false);
     wp_die();
+  }
+
+  /**
+   * Consumes one rate limit slot for the 2FA code request of the current IP address
+   * @return bool true if the request is within the limit, false if rate limited
+   */
+  protected function takeCodeRequestRateLimitSlot(): bool
+  {
+    $ip = isset($_SERVER['REMOTE_ADDR']) ? (string) $_SERVER['REMOTE_ADDR'] : '';
+    $transientKey = 'aboonAuthCodeRate_' . md5($ip);
+    $requestCount = (int) get_transient($transientKey);
+
+    if ($requestCount >= self::CODE_REQUEST_RATE_LIMIT) {
+      return false;
+    }
+
+    set_transient($transientKey, $requestCount + 1, self::CODE_REQUEST_RATE_WINDOW);
+    return true;
+  }
+
+  /**
+   * Generates a cryptographically secure authentication code. Strings::getRandom() relies
+   * on mt_rand, which must not be used for security relevant tokens.
+   * @param int $length the length of the code
+   * @return string the generated code
+   */
+  protected static function getSecureAuthCode(int $length): string
+  {
+    $chars = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUFVXYZ23456789';
+    $code = '';
+    for ($i = 0; $i < $length; $i++) {
+      $code .= $chars[random_int(0, strlen($chars) - 1)];
+    }
+
+    return $code;
   }
 
   /**
@@ -272,8 +325,10 @@ class AuthSecurity extends ACFBase
       $authCode = get_user_meta($user->ID, self::AUTH_NAME, true);
       update_user_meta($user->ID, self::AUTH_NAME, null);
 
-      // Check the auth code with the input
-      if (!hash_equals((string) $authCode, (string) $_POST[self::AUTH_NAME])) {
+      // Require a non-empty stored and provided code, then compare in constant time
+      $providedCode = isset($_POST[self::AUTH_NAME]) ? (string) $_POST[self::AUTH_NAME] : '';
+      if (!is_string($authCode) || strlen($authCode) === 0 || strlen($providedCode) === 0
+        || !hash_equals($authCode, $providedCode)) {
         // TODO: add custom login error
         return new WP_Error(__('Der Authentifizierungs-Code ist nicht korrekt.', 'lbwp'));
       }
@@ -312,7 +367,9 @@ class AuthSecurity extends ACFBase
 	 */
 	public function getDeviceHash($user){
 		// Get the useragent without any version number and generate the hash
-		$userAgent = preg_replace('/(\d|[:;,.\/])/', '', $_SERVER['HTTP_USER_AGENT']);
-		return password_hash('secret-aboon-string' . $userAgent . $user,  PASSWORD_BCRYPT, array('salt' => self::TRUSTED_DEVICES_SALT));
+		$userAgent = preg_replace('/(\d|[:;,.\/])/', '', $_SERVER['HTTP_USER_AGENT'] ?? '');
+		// Allow overriding the salt via wp-config constant, the hardcoded value is a legacy fallback
+		$salt = defined('AUTHSECURITY_TOKEN_SALT') && strlen(AUTHSECURITY_TOKEN_SALT) > 0 ? AUTHSECURITY_TOKEN_SALT : self::TRUSTED_DEVICES_SALT;
+		return password_hash('secret-aboon-string' . $userAgent . $user,  PASSWORD_BCRYPT, array('salt' => $salt));
 	}
 } 

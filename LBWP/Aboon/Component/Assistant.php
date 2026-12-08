@@ -1067,6 +1067,11 @@ class Assistant extends ACFBase
 
           foreach($products as $productId){
             $productId = intval($productId);
+            // Only add real, purchasable products, the deep link is public by design
+            $product = wc_get_product($productId);
+            if(!($product instanceof \WC_Product) || !$product->is_purchasable()){
+              continue;
+            }
             $productCartId = WC()->cart->generate_cart_id($productId);
 
             if (Strings::isEmpty(WC()->cart->find_product_in_cart($productCartId))) {

@@ -58,6 +58,7 @@ class EbicsV2
         <h1>Abgleich von Bankzahlungs-Dateien</h1>
         <p>Sie können die Zahlungsdatei (camt.53/54) hochladen um Zahlungseingänge abzugleichen.</p>
         <form method="post" enctype="multipart/form-data">
+          ' . wp_nonce_field('lbwp_ebics_camt53_upload', '_wpnonce', true, false) . '
           <label for="camt_version">
             EBICS Version
             <select name="camt_version">
@@ -79,12 +80,18 @@ class EbicsV2
    */
   private function getPaymentTable(){
     if(isset($_FILES['ebics_camt53'])){
+      // Only users allowed to manage woocommerce and a valid nonce may trigger an import
+      if(!current_user_can('manage_woocommerce') || !isset($_POST['_wpnonce'])
+        || wp_verify_nonce($_POST['_wpnonce'], 'lbwp_ebics_camt53_upload') === false){
+        return '';
+      }
+
       $file = $_FILES['ebics_camt53'];
       $fileContent = file_get_contents($file['tmp_name']);
       $xml = simplexml_load_string($fileContent);
       $payments = array();
 
-      switch($_POST['camt_version']){
+      switch(intval($_POST['camt_version'] ?? 0)){
         case 53:
           $entries = $xml->BkToCstmrStmt->Stmt->Ntry;
           break;
@@ -173,6 +180,7 @@ class EbicsV2
     }
 
     $html .= '</tbody></table>';
+    $html .= wp_nonce_field('ebics_confirm_payments', '_wpnonce_ebics', false, false);
     $html .= '<input type="submit" value="Zahlungseingänge bestätigen" name="confirm_payments" class="button-primary" /></form>';
 
     return $html;
@@ -184,10 +192,15 @@ class EbicsV2
    */
   private function updateOrderStatus(){
     if(isset($_POST['confirm_payments'])){
-      $orderIds = $_POST['order_ids'];
+      // Only users allowed to manage woocommerce and a valid nonce may confirm payments
+      if(!current_user_can('manage_woocommerce') || !isset($_POST['_wpnonce_ebics']) || !wp_verify_nonce($_POST['_wpnonce_ebics'], 'ebics_confirm_payments')){
+        return;
+      }
+
+      $orderIds = isset($_POST['order_ids']) && is_array($_POST['order_ids']) ? array_map('intval', $_POST['order_ids']) : array();
 
       foreach($orderIds as $orderId){
-        $order = wc_get_order(intval($orderId));
+        $order = wc_get_order($orderId);
 
         if(is_object($order)) {
           // Change status but prevent emails being triggered

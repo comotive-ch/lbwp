@@ -21,6 +21,18 @@ class ImageImport extends ACFBase
   const OPTION_KEY = 'current_pimport_images';
   const CRON_IDENTIFIER = 'pimport_images_run';
   const ALLOWED_EXTENSIONS = array('jpg', 'jpeg', 'png', 'gif', 'webp');
+  const string NONCE_ACTION = 'lbwp_pimport_image_import';
+
+  /**
+   * Verify the nonce and capability for an import submission
+   * @return bool true if the submission may run
+   */
+  protected function isValidImportSubmission(): bool
+  {
+    return current_user_can('edit_pages')
+      && isset($_POST['_wpnonce'])
+      && wp_verify_nonce($_POST['_wpnonce'], self::NONCE_ACTION) !== false;
+  }
 
   /**
    * Initialize the backend component
@@ -68,9 +80,9 @@ class ImageImport extends ACFBase
     $message = '';
 
     if (isset($_POST['pimport_image_upload']) && isset($_FILES['pimport_images'])) {
-      $message = $this->handleUpload();
+      $message = $this->isValidImportSubmission() ? $this->handleUpload() : '<div class="notice notice-error"><p>Ungültige Anfrage.</p></div>';
     } elseif (isset($_POST['pimport_image_reset'])) {
-      $message = $this->handleReset();
+      $message = $this->isValidImportSubmission() ? $this->handleReset() : '<div class="notice notice-error"><p>Ungültige Anfrage.</p></div>';
     }
 
     $current = get_option(self::OPTION_KEY, array());
@@ -132,6 +144,7 @@ class ImageImport extends ACFBase
 
     // Reset button
     echo '<form method="post" style="margin-top: 10px;">';
+    echo wp_nonce_field(self::NONCE_ACTION, '_wpnonce', true, false);
     echo '<input type="submit" name="pimport_image_reset" class="button-secondary" value="Import zurücksetzen" onclick="return confirm(\'Sind Sie sicher?\');" />';
     echo '</form>';
     echo '<br>';
@@ -146,6 +159,7 @@ class ImageImport extends ACFBase
     echo '<p>Einzelne Bilder, mehrere Bilder oder ein ZIP-Archiv mit Bildern hochladen.<br>';
     echo 'Dateinamen müssen die SKU enthalten, z.B. <code>345611.jpg</code>, <code>345611-1.jpg</code>, <code>345611_1.jpg</code>.</p>';
     echo '<form method="post" enctype="multipart/form-data">';
+    echo wp_nonce_field(self::NONCE_ACTION, '_wpnonce', true, false);
     echo '<table class="form-table"><tr>';
     echo '<th><label for="pimport_images">Bilder / ZIP</label></th>';
     echo '<td><input type="file" name="pimport_images[]" id="pimport_images" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.zip" style="width: 100%;" /></td>';
@@ -183,7 +197,7 @@ class ImageImport extends ACFBase
         $extracted = $this->extractZip($files['tmp_name'][$i], $tempDir);
         $imageFiles = array_merge($imageFiles, $extracted);
       } elseif (in_array($ext, self::ALLOWED_EXTENSIONS)) {
-        $dest = $tempDir . $files['name'][$i];
+        $dest = $tempDir . basename($files['name'][$i]);
         move_uploaded_file($files['tmp_name'][$i], $dest);
         $imageFiles[] = $dest;
       }
@@ -381,6 +395,11 @@ class ImageImport extends ACFBase
     for ($i = 0; $i < $zip->numFiles; $i++) {
       $name = $zip->getNameIndex($i);
       $basename = basename($name);
+
+      // Skip traversal entries and directories
+      if (str_contains($name, '..') || str_starts_with($name, '/')) {
+        continue;
+      }
 
       // Skip directories and hidden/system files
       if (substr($basename, 0, 1) === '.' || substr($basename, 0, 2) === '__') {

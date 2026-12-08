@@ -124,7 +124,6 @@ class SocialViaZapier
       // Get the configuration when social posts should be sent
       $crons = array();
       $fallback = current_time('timestamp');
-      var_dump($fallback);
       $channels = get_field('zap-social-channels', $post->ID);
       foreach ($channels as $channel) {
         $channelName = $channel['channel'];
@@ -144,7 +143,14 @@ class SocialViaZapier
    */
   public function sendSocialPost()
   {
-    list($postId, $channelId) = explode('-', $_GET['data']);
+    // Validate the cron payload, it comes from the request
+    $parts = isset($_GET['data']) ? explode('-', (string) $_GET['data'], 2) : array();
+    $postId = isset($parts[0]) ? intval($parts[0]) : 0;
+    $channelId = isset($parts[1]) ? sanitize_key($parts[1]) : '';
+    if ($postId <= 0 || !isset($this->channelMap[$channelId])) {
+      return;
+    }
+
     // Get the url and eventually add utm parameters
     $url = get_field('url', $postId);
     if (get_field('utm_parameters', $postId)) {

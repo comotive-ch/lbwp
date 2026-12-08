@@ -443,7 +443,13 @@ class TypeNewsletter extends Base
   public function sendTestMail()
   {
     $newsletterId = intval($_POST['newsletterId']);
-    $email = $_POST['emailAddress'];
+    $email = sanitize_email($_POST['emailAddress'] ?? '');
+
+    // Only users allowed to edit the newsletter may send test mails
+    if (!current_user_can('edit_post', $newsletterId) || !isset($_POST['nonce'])
+      || wp_verify_nonce($_POST['nonce'], 'lbwp_newsletter_test_mail') === false || empty($email)) {
+      WordPress::sendJsonResponse(array('success' => false));
+    }
 
     // Get the preview to generate the mail
     $html = $this->core->getPreviewComponent()->renderPreview($newsletterId);
@@ -471,9 +477,11 @@ class TypeNewsletter extends Base
       </div>
       <script type="text/javascript">
         jQuery(function() {
+          var newsletterTestNonce = \'' . wp_create_nonce('lbwp_newsletter_test_mail') . '\';
           jQuery("#sendTest").click(function() {
             var data = {
               action : "newsletterSendPreview",
+              nonce : newsletterTestNonce,
               newsletterId : ' . intval($_GET['post']) . ',
               emailAddress : jQuery("#testSendEmail").val()
             };

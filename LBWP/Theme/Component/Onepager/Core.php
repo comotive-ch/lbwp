@@ -556,7 +556,12 @@ abstract class Core extends BaseComponent
   public function addTypeMetaInfo($postId, $type)
   {
     if (isset($_POST['typeKey']) && $_POST['typeKey'] == 'element-type' && $type == self::TYPE_SLUG) {
-      update_post_meta($postId, 'item-type', $_POST['typeValue']);
+      $typeValue = isset($_POST['typeValue']) ? (string) $_POST['typeValue'] : '';
+      // The meta is echoed back as a css class, so only known item keys may be stored
+      if (!in_array($typeValue, array_keys($this->items))) {
+        return;
+      }
+      update_post_meta($postId, 'item-type', $typeValue);
     }
   }
 
@@ -583,7 +588,7 @@ abstract class Core extends BaseComponent
           $attributes = $before = '';
           $item = $element->getPost();
           $classes = get_post_class($this->itemClass, $item->ID);
-          $classes[] = get_post_meta($item->ID, 'item-type', true);
+          $classes[] = sanitize_html_class(get_post_meta($item->ID, 'item-type', true));
           // Add and merge core classes, if given
           $coreClasses = get_post_meta($item->ID, 'core-classes');
           if (is_array($coreClasses) && count($coreClasses) > 0) {
@@ -690,7 +695,8 @@ abstract class Core extends BaseComponent
         }
 
         // Create the attributes
-        $attributes = 'class="menu-item ' . get_post_meta($item->ID, 'item-type', true) . ' ' . $item->post_name . '"';
+        $itemType = sanitize_html_class(get_post_meta($item->ID, 'item-type', true));
+        $attributes = 'class="menu-item ' . $itemType . ' ' . esc_attr($item->post_name) . '"';
 
         // Use the meta title, fallback to the item title if not given
         $menuTitle = get_post_meta($item->ID, 'menu-name', true);

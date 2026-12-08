@@ -28,6 +28,14 @@ class Implementation extends Base implements Definition
    * @var string query var name for double opt in
    */
   const QUERY_VAR_SUBSCRIPTION_USER_ID = 'subscriptionUserId';
+  /**
+   * @var int max confirm-subscription requests per IP within the rate limit window
+   */
+  const int CONFIRM_MAX_ATTEMPTS_PER_IP = 20;
+  /**
+   * @var int rate limit window for confirm-subscription requests in seconds
+   */
+  const int CONFIRM_RATE_LIMIT_SECONDS = 300;
 
   /**
    * @param \LBWP\Newsletter\Core $core
@@ -75,7 +83,8 @@ class Implementation extends Base implements Definition
     if (isset($wpQuery->query[self::QUERY_VAR_SUBSCRIPTION_USER_ID])) {
 
       $wpQuery->query_vars['meta_query'] = array();
-      $successOptIn = $this->api->updateOptIn($wpQuery->query[self::QUERY_VAR_SUBSCRIPTION_USER_ID]);
+      $uid = sanitize_text_field(wp_unslash($wpQuery->query[self::QUERY_VAR_SUBSCRIPTION_USER_ID]));
+      $successOptIn = $this->isConfirmRequestAllowed($uid) && $this->api->updateOptIn($uid);
       $pageId = $this->getSetting('optinErrorPageId');
 
       if ($successOptIn) {
@@ -86,6 +95,28 @@ class Implementation extends Base implements Definition
       $pageId = Multilang::getPostIdInLang($pageId, Multilang::getCurrentLang());
       header('Location: ' . get_permalink($pageId));
     }
+  }
+
+  /**
+   * Validates the uid format and rate limits the requests per IP, because the uid
+   * from the confirmation link is the only token (Emarsys design) and the route is public.
+   * @param string $uid the contact uid from the confirm-subscription link
+   * @return bool true if the opt-in confirmation may be processed
+   */
+  protected function isConfirmRequestAllowed($uid)
+  {
+    if (!preg_match('/^[a-zA-Z0-9_-]{4,128}$/', $uid)) {
+      return false;
+    }
+
+    $rateLimitKey = 'emarsysConfirm_' . md5($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+    $attempts = intval(get_transient($rateLimitKey));
+    if ($attempts >= self::CONFIRM_MAX_ATTEMPTS_PER_IP) {
+      return false;
+    }
+
+    set_transient($rateLimitKey, $attempts + 1, self::CONFIRM_RATE_LIMIT_SECONDS);
+    return true;
   }
 
   /**
@@ -115,17 +146,17 @@ class Implementation extends Base implements Definition
     ';
 
     // Create the basic inputs for access from template
-    $input = '<input type="text" class="cfg-field-text" name="userName" value="' . $this->getSetting('userName') . '">';
+    $input = '<input type="text" class="cfg-field-text" name="userName" value="' . esc_attr($this->getSetting('userName')) . '">';
     $html .= str_replace('{title}', 'Emarsys Benutzer', $tplNoDesc);
     $html = str_replace('{input}', $input, $html);
     $html = str_replace('{fieldId}', 'userName', $html);
 
-    $input = '<input type="password" class="cfg-field-text" name="secretKey" value="' . $this->getSetting('secretKey') . '">';
+    $input = '<input type="password" class="cfg-field-text" name="secretKey" value="' . esc_attr($this->getSetting('secretKey')) . '">';
     $html .= str_replace('{title}', 'Emarsys API Key', $tplNoDesc);
     $html = str_replace('{input}', $input, $html);
     $html = str_replace('{fieldId}', 'secretKey', $html);
 
-    $input = '<input type="text" class="cfg-field-text" name="apiUrl" value="' . $this->getSetting('apiUrl') . '">';
+    $input = '<input type="text" class="cfg-field-text" name="apiUrl" value="' . esc_attr($this->getSetting('apiUrl')) . '">';
     $html .= str_replace('{title}', 'API Server', $tplNoDesc);
     $html = str_replace('{input}', $input, $html);
     $html = str_replace('{fieldId}', 'apiUrl', $html);
@@ -337,6 +368,12 @@ class Implementation extends Base implements Definition
     $message = '<div class="updated"><p>Einstellungen gespeichert</p></div>';
     $apiKey = $_POST['secretKey'];
     if (strlen($apiKey) > 0) {
+      // Create a new helper with the given data, and only save if the access works
+      $api = new Helper($_POST['userName'], $_POST['secretKey'], $_POST['apiUrl']);
+      if (!$api->checkAccess()) {
+        return '<div class="error"><p>Die eingegebenen Emarsys Zugangsdaten scheinen nicht korrekt zu sein.</p></div>';
+      }
+
       // Save the service settings
       $this->updateSetting('sendType', Strings::validateField($_POST['sendType']));
       $this->updateSetting('userName', $_POST['userName']);
@@ -358,15 +395,8 @@ class Implementation extends Base implements Definition
         }
       }
 
-      // Create a new helper, with the given data, and see if that works
-      $api = new Helper($_POST['userName'], $_POST['secretKey'], $_POST['apiUrl']);
-
-      // If it worked fine, permanently save the settings
-      if ($api->checkAccess()) {
-        $this->core->getSettings()->saveServiceClass($this);
-      } else {
-        $message = '<div class="error"><p>Die eingegebenen Emarsys Zugangsdaten scheinen nicht korrekt zu sein.</p></div>';
-      }
+      // Persist the validated service class
+      $this->core->getSettings()->saveServiceClass($this);
     }
 
     return $message;

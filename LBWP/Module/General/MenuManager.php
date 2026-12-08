@@ -13,6 +13,10 @@ use LBWP\Util\Strings;
 class MenuManager extends \LBWP\Module\Base
 {
   /**
+   * @var string nonce action for the ajax handlers of this manager
+   */
+  const AJAX_NONCE = 'lbwp_menu_manager';
+  /**
    * @var boolean
    */
   protected $inSavePost;
@@ -164,6 +168,8 @@ class MenuManager extends \LBWP\Module\Base
     }
     ?>
       <script>
+        var lbwpMenuManagerNonce = '<?php echo wp_create_nonce(self::AJAX_NONCE); ?>';
+
         function updateSiblingList()
         {
           var $request = {};
@@ -172,6 +178,7 @@ class MenuManager extends \LBWP\Module\Base
           if (!jQuery('.sibling_list').hasClass('updating')) {
 
             $request['action'] = 'change_page_parent';
+            $request['nonce'] = lbwpMenuManagerNonce;
             $request['show_in_menu'] = jQuery('input[name=show_in_menu]:checked').val();
             $request['parent_id'] = jQuery('#parent_id').val();
             $request['post_ID'] = jQuery('input[name=post_ID]').val();
@@ -277,6 +284,9 @@ class MenuManager extends \LBWP\Module\Base
   public function ajaxChangePageParent()
   {
     $result = array();
+
+    // Verify the nonce of the organisation meta box
+    check_ajax_referer(self::AJAX_NONCE, 'nonce');
 
     // Only allow users that are able to edit the given page
     $_POST['post_ID'] = intval($_POST['post_ID']);

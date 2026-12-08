@@ -303,7 +303,7 @@ class Cronjob
       return false;
     }
 
-    if ($hash != self::CONFIRM_HASH) {
+    if (!is_string($hash) || !hash_equals(self::CONFIRM_HASH, $hash)) {
       return false;
     }
 

@@ -33,6 +33,7 @@ jQuery(function() {
 			// Actually delete the row on the table
 			jQuery.post(ajaxurl, {
 				'action' : 'deleteDataTableRow',
+				'nonce' : lbwpDataTableNonce,
 				'formId' : jQuery(this).data('formid'),
 				'eventId' : jQuery('#eventId').val(),
 				'rowIndex' : jQuery(this).data('index')
@@ -131,6 +132,7 @@ jQuery('.data-table-edit-modal__field--submit input').click(function(e) {
 		// Actually save the row, and switch back to text mode
 		let postData = {
 			'action': 'editDataTableRow',
+			'nonce': lbwpDataTableNonce,
 			'formId': jQuery(this).data('formid'),
 			'rowIndex': modal.attr('data-editing-row'),
 			'rowData': data

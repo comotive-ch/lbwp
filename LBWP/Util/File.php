@@ -65,40 +65,6 @@ class File
 		return(substr($sFile,strripos($sFile,'.')));
 	}
 
-  /**
-   * @param string $command
-   * @return void
-   */
-  public static function debugExec($command)
-  {
-    // Open the process
-    $descriptorspec = array(
-      0 => array("pipe", "r"),  // stdin is a pipe that the child will read from
-      1 => array("pipe", "w"),  // stdout is a pipe that the child will write to
-      2 => array("pipe", "w")   // stderr is a pipe that the child will write to
-    );
-
-    $process = proc_open($command, $descriptorspec, $pipes);
-
-    if (is_resource($process)) {
-      // Close stdin since we're not writing to it
-      fclose($pipes[0]);
-      // Read from STDOUT
-      $stdout = stream_get_contents($pipes[1]);
-      // Read from STDERR
-      $stderr = stream_get_contents($pipes[2]);
-      // Close the pipes
-      fclose($pipes[1]);
-      fclose($pipes[2]);
-      // Close the process
-      $return_value = proc_close($process);
-      // Output the results
-      echo "STDOUT: " . $stdout . "\n";
-      echo "STDERR: " . $stderr . "\n";
-      echo "Return Value: " . $return_value . "\n";
-    }
-  }
-
 	/**
 	 * Gibt ein Array aller Files in einem Ordner zurück
 	 * @param string $sFolder Ordnername
@@ -177,17 +143,28 @@ class File
 	}
 
   /**
-   * @param string $path the path
-   * @param string $url the url
+   * Downloads a remote file to a local path via cURL. Only validated public http(s)
+   * urls are accepted, other protocols (file://, gopher://, ...) are rejected.
+   * @param string $path the local path to write the response to
+   * @param string $url the remote url to download
+   * @return void
    */
 	public static function downloadLargeFile($path, $url)
   {
+    if (!wp_http_validate_url($url)) {
+      return;
+    }
+
     $fp = fopen($path, 'w+');
     $ch = curl_init($url);
     curl_setopt($ch, CURLOPT_TIMEOUT, 60);
     // Write curl response to file
     curl_setopt($ch, CURLOPT_FILE, $fp);
     curl_setopt($ch, CURLOPT_SSLVERSION, 6);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+    curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+    curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
     curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
     curl_exec($ch);
     curl_close($ch);

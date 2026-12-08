@@ -201,10 +201,10 @@ class Search
             '{url}' => $result['url'],
             '{classes}' => $result['classes'],
             '{imageTemplate}' => (self::$apiConf['displayImages']) ? $result['imageHtml'] : '',
-            '{title}' => $result['title'],
+            '{title}' => esc_html($result['title']),
             '{target}' => $result['target'],
             '{metaTemplate}' => self::getMetaTemplate($result),
-            '{description}' => $result['description']
+            '{description}' => esc_html($result['description'])
           ));
         }
 
@@ -393,7 +393,7 @@ class Search
         return Templating::getBlock(self::$apiConf['imageTemplate'], array(
           '{url}' => get_permalink($post->ID),
           '{target}' => '_self',
-          '{image}' => '<img src="' . $url . '" alt="' . $post->post_title . '">'
+          '{image}' => '<img src="' . $url . '" alt="' . esc_attr($post->post_title) . '">'
         ));
       }
     }
@@ -404,7 +404,7 @@ class Search
         $imageHtml = Templating::getBlock(self::$apiConf['imageTemplate'], array(
           '{url}' => $raw['link'],
           '{target}' => '_self',
-          '{image}' => '<img src="' . $raw['pagemap']['cse_image'][0]['src'] . '" alt="' . $raw['title'] . '">'
+          '{image}' => '<img src="' . esc_url($raw['pagemap']['cse_image'][0]['src']) . '" alt="' . esc_attr($raw['title']) . '">'
         ));
       }
     }
@@ -548,7 +548,7 @@ class Search
             $imageHtml = Templating::getBlock(self::$apiConf['imageTemplate'], array(
               '{url}' => $item['link'],
               '{target}' => '_self',
-              '{image}' => '<img src="' . $item['pagemap']['cse_image'][0]['src'] . '" alt="' . $item['title'] . '">'
+              '{image}' => '<img src="' . esc_url($item['pagemap']['cse_image'][0]['src']) . '" alt="' . esc_attr($item['title']) . '">'
             ));
           }
 
@@ -754,12 +754,12 @@ class Search
        * <a href="//www.google.com/search?q=term&q=site:blog.com&sa=Search">Suche nach "term" auf Google</a>
        */
       $href = '//www.google.com/search?q=' .
-        $_REQUEST['q'] . '&q=' .
+        urlencode($_REQUEST['q']) . '&q=' .
         urlencode('site:' . str_replace(array('http://', 'https://'), '', get_bloginfo('url'))) .
         '&sa=Search';
       ?>
-      <a href="<?php echo $href; ?>" target="_blank">
-        <?php _e('Suche nach', 'lbwp'); ?> &quot;<?php echo strip_tags($_REQUEST['q']); ?>&quot; <?php _e('auf', 'lbwp'); ?> Google
+      <a href="<?php echo esc_url($href); ?>" target="_blank">
+        <?php _e('Suche nach', 'lbwp'); ?> &quot;<?php echo esc_html($_REQUEST['q']); ?>&quot; <?php _e('auf', 'lbwp'); ?> Google
       </a>
     </noscript>
     <style>

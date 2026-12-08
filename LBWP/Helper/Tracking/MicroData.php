@@ -151,7 +151,7 @@ class MicroData
   public static function printJsonLdOject($data)
   {
     echo '<script type="application/ld+json">';
-    echo json_encode($data, JSON_PRETTY_PRINT | JSON_FORCE_OBJECT);
+    echo json_encode($data, JSON_PRETTY_PRINT | JSON_FORCE_OBJECT | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
     echo '</script>';
   }
 } 

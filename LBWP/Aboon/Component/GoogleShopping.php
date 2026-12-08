@@ -134,10 +134,10 @@ class GoogleShopping extends ACFBase
 
       // Build basic item properties
 
-      $items .= '<item><link>' . $rawItem['link'] . '</link>' . PHP_EOL;
+      $items .= '<item><link>' . $this->escapeXml($rawItem['link']) . '</link>' . PHP_EOL;
       foreach ($rawItem as $key => $value) {
         if ($key === 'link') continue;
-        $items .= '<g:' . $key . '>' . $value . '</g:' . $key . '>' . PHP_EOL;
+        $items .= '<g:' . $key . '>' . $this->escapeXml($value) . '</g:' . $key . '>' . PHP_EOL;
       }
       $items .= '</item>' . PHP_EOL;
     }
@@ -151,14 +151,14 @@ class GoogleShopping extends ACFBase
     $xml = '<?xml version="1.0" encoding="utf-8"?>
     <rss xmlns:g="http://base.google.com/ns/1.0" xmlns:atom="http://www.w3.org/2005/Atom" version="2.0">
       <channel>
-        <atom:link href="' . $filePath . '.xml" rel="self" type="application/rss+xml" />
-        <title>' . $gsSettings['company-name'] . '</title>
-        <description>' . get_bloginfo('title') . '</description>
-        <link>' . get_bloginfo('url') . '</link>
-        <language>' . get_bloginfo('language') . '</language>
+        <atom:link href="' . $this->escapeXml($filePath) . '.xml" rel="self" type="application/rss+xml" />
+        <title>' . $this->escapeXml($gsSettings['company-name'] ?? '') . '</title>
+        <description>' . $this->escapeXml(get_bloginfo('title')) . '</description>
+        <link>' . $this->escapeXml(get_bloginfo('url')) . '</link>
+        <language>' . $this->escapeXml(get_bloginfo('language')) . '</language>
         <image>
-          <url>' . wp_get_attachment_url($gsSettings['logo']) . '</url>
-          <title>' . $gsSettings['company-name'] . '</title>
+          <url>' . $this->escapeXml(wp_get_attachment_url($gsSettings['logo'] ?? 0)) . '</url>
+          <title>' . $this->escapeXml($gsSettings['company-name'] ?? '') . '</title>
         </image>
         ' . $items . '
         </channel>
@@ -184,5 +184,18 @@ class GoogleShopping extends ACFBase
     $string = str_replace(' &amp; ', ' und ', $string);
     $string = str_replace('&nbsp;', ' ', $string);
     return $string;
+  }
+
+  /**
+   * Escape a value for usage inside the generated XML feed, so product data can never
+   * break the feed structure or inject markup. Existing HTML entities are decoded first,
+   * so stored entities (e.g. &amp; in product titles) aren't double escaped.
+   * @param mixed $value
+   * @return string
+   */
+  protected function escapeXml($value): string
+  {
+    $decoded = html_entity_decode((string) $value, ENT_QUOTES, 'UTF-8');
+    return htmlspecialchars($decoded, ENT_XML1 | ENT_QUOTES, 'UTF-8');
   }
 }

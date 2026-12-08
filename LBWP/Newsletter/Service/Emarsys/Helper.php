@@ -67,6 +67,9 @@ class Helper
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
     curl_setopt($ch, CURLOPT_HEADER, false);
     curl_setopt($ch, CURLOPT_SSLVERSION, 6);
+    // Verify the certificate, the WSSE auth header must not leak to a MITM
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
 
     // Add parameters depending on request type
     switch ($type) {

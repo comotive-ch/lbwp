@@ -356,7 +356,7 @@ class Frontend extends Base
       $html .= '
         <dl>
           <dt>' . __('Anmeldeinformation', 'lbwp') . '</dt>
-          <dd>' . $event->subscribeAltText . '</dd>
+          <dd>' . wp_kses_post($event->subscribeAltText) . '</dd>
         </dl>
       ';
     }
@@ -368,14 +368,14 @@ class Frontend extends Base
         $html .= '
           <dl>
             <dt>' . __('Ort', 'lbwp') . '</dt>
-            <dd>' . self::getCombinedLocationAndAddress($event) . '</dd>
+            <dd>' . wp_kses(self::getCombinedLocationAndAddress($event), ['span' => []]) . '</dd>
           </dl>
         ';
       } else if (strlen($event->location) > 0) {
         $html .= '
           <dl>
             <dt>' . __('Ort', 'lbwp') . '</dt>
-            <dd>' . $event->location . '</dd>
+            <dd>' . esc_html($event->location) . '</dd>
           </dl>
         ';
       }
@@ -385,16 +385,16 @@ class Frontend extends Base
     if ($display['showMapLinks'] && !$event->hideMapUrl && strlen($event->mapUrl) > 0) {
       $html .= '
         <dl>
-          <dt>' . $event->mapLabel . '</dt>
-          <dd><a href="' . $event->mapUrl . '" target="_blank">' . $event->mapLinkText . '</a></dd>
+          <dt>' . esc_html($event->mapLabel) . '</dt>
+          <dd><a href="' . esc_url($event->mapUrl) . '" target="_blank">' . esc_html($event->mapLinkText) . '</a></dd>
         </dl>
       ';
       // Also print additional links if given
       foreach ($event->additionalLinks as $link) {
         $html .= '
           <dl>
-            <dt>' . $link['label'] . '</dt>
-            <dd><a href="' . $link['url'] . '" target="_blank">' . $link['text'] . '</a></dd>
+            <dt>' . esc_html($link['label']) . '</dt>
+            <dd><a href="' . esc_url($link['url']) . '" target="_blank">' . esc_html($link['text']) . '</a></dd>
           </dl>
         ';
       }
@@ -490,13 +490,13 @@ class Frontend extends Base
     // TODO This actually sends a invitation which we don't want until it's configurable
     //$str .=  'UID:' . $email . PHP_EOL;
     //$str .=  'ORGANIZER;CN="' . get_bloginfo('name') . '":MAILTO:' . $email . PHP_EOL;
-    $str .=  'LOCATION:' . self::getCombinedLocationAndAddress($event) . PHP_EOL;
-    $str .=  'SUMMARY:' . trim(preg_replace('/\s\s+/', ' ', $event->post_title)) . PHP_EOL;
+    $str .=  'LOCATION:' . self::flattenForIcs(self::getCombinedLocationAndAddress($event)) . PHP_EOL;
+    $str .=  'SUMMARY:' . self::flattenForIcs($event->post_title) . PHP_EOL;
     // USe excerpt if given or post content if not
     if (strlen($event->post_excerpt) > 0) {
-      $str .=  'DESCRIPTION:' . strip_tags(trim(preg_replace('/\s\s+/', ' ', $event->post_excerpt))) . PHP_EOL;
+      $str .=  'DESCRIPTION:' . strip_tags(self::flattenForIcs($event->post_excerpt)) . PHP_EOL;
     } else {
-      $str .=  'DESCRIPTION:' . strip_tags(trim(preg_replace('/\s\s+/', ' ', $event->post_content))) . PHP_EOL;
+      $str .=  'DESCRIPTION:' . strip_tags(self::flattenForIcs($event->post_content)) . PHP_EOL;
     }
     $str .=  'CLASS:PUBLIC' . PHP_EOL;
     $str .=  'DTSTART:' . date(Date::ICS_DATE, $event->startTime) . PHP_EOL;
@@ -506,6 +506,17 @@ class Frontend extends Base
     $str .=  'END:VEVENT' . PHP_EOL;
     $str .=  'END:VCALENDAR';
     return $str;
+  }
+
+  /**
+   * Collapses CR/LF runs into a single space, an ICS property has to stay on one line
+   * or the value could inject additional properties into the calendar file
+   * @param string $value the raw value
+   * @return string the single line value
+   */
+  protected static function flattenForIcs($value)
+  {
+    return trim(preg_replace('/\s\s+/', ' ', preg_replace('/[\r\n]+/', ' ', (string) $value)));
   }
 
   /**

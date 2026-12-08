@@ -25,6 +25,10 @@ class InboxForwarder
    * Request header carrying the host-bound signature
    */
   const string SIGNATURE_HEADER = 'X-Lbwp-Inbox-Signature';
+  /**
+   * Option holding the array of host suffixes that mails may be forwarded to
+   */
+  const string FORWARD_HOSTS_OPTION = 'lbwp_inbox_forward_hosts';
 
   /**
    * The signature is bound to the target host because that host comes from the (attacker-controllable)
@@ -91,6 +95,11 @@ class InboxForwarder
       return;
     }
 
+    // The host comes from the (attacker controllable) envelope-to, validate it before use
+    if (!$this->isAllowedHost($host)) {
+      return;
+    }
+
     $postData = $this->buildPostData($message);
     $postData['filter'] = $filter;
     if ($additional !== null) {
@@ -109,6 +118,36 @@ class InboxForwarder
   {
     $address = $message->getAddresses('envelope-to')[0] ?? $message->getAddresses('to')[0] ?? null;
     return $address?->email ?? '';
+  }
+
+  /**
+   * Tells whether the host parsed from the envelope may receive the mail. Without an
+   * allowlist only plain multi label hostnames pass, ip literals and localhost are blocked.
+   * The lbwp_inbox_forward_hosts option (array of host suffixes) restricts forwarding to
+   * the configured instances, an empty option keeps the previous open behavior.
+   * @param string $host the target host
+   * @return bool true if the host may be forwarded to
+   */
+  protected function isAllowedHost(string $host): bool
+  {
+    if (!preg_match('/^[a-z0-9]([a-z0-9\-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]*[a-z0-9])?)+$/i', $host)) {
+      return false;
+    }
+
+    $allowed = get_option(self::FORWARD_HOSTS_OPTION, []);
+    if (!is_array($allowed) || count($allowed) === 0) {
+      return true;
+    }
+
+    $host = strtolower($host);
+    foreach ($allowed as $entry) {
+      $entry = strtolower(trim((string) $entry));
+      if ($entry === '' || $host === $entry || str_ends_with($host, '.' . $entry)) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   /**
@@ -174,6 +213,8 @@ class InboxForwarder
     curl_setopt_array($request, [
       CURLOPT_RETURNTRANSFER => true,
       CURLOPT_SSLVERSION => CURL_SSLVERSION_TLSv1_2,
+      CURLOPT_SSL_VERIFYPEER => true,
+      CURLOPT_SSL_VERIFYHOST => 2,
       CURLOPT_FOLLOWLOCATION => false,
       CURLOPT_ENCODING => '',
       CURLOPT_USERAGENT => self::USER_AGENT,

@@ -29,6 +29,23 @@ class Location
   }
 
   /**
+   * Resolve the client ip for the location lookup, only accepting values that
+   * are valid ip addresses. X_REAL_IP is only trusted when it validates, so
+   * forged header values can't poison the location cache key.
+   * @return string|false the client ip or false if none is valid
+   */
+  private static function getClientIp()
+  {
+    foreach (array('X_REAL_IP', 'REMOTE_ADDR') as $serverKey) {
+      if (isset($_SERVER[$serverKey]) && is_string($_SERVER[$serverKey]) && filter_var($_SERVER[$serverKey], FILTER_VALIDATE_IP) !== false) {
+        return $_SERVER[$serverKey];
+      }
+    }
+
+    return false;
+  }
+
+  /**
    * Get user location information based on the ip
    *
    * @return array|bool an array with locational information or false on failure
@@ -56,13 +73,9 @@ class Location
         'ip' => '192.168.200.1',
         'country' => 'CH'
       );
-    } else if (isset($_SERVER['X_REAL_IP'])) {
-      $ip = $_SERVER['X_REAL_IP'];
-    } else if (isset($_SERVER['REMOTE_ADDR'])) {
-      $ip = $_SERVER['REMOTE_ADDR'];
-    } else {
-      $ip = false;
     }
+
+    $ip = self::getClientIp();
 
     $cachedLocation = wp_cache_get('lbwp_user_location_' . $ip, 'Location');
     if ($cachedLocation !== false) {
@@ -144,8 +157,9 @@ class Location
    */
   public static function getUserLocation($data = 'country')
   {
-    // Allow admin override mode
-    if (current_user_can('administrator') || current_user_can('shop_manager') || isset($_GET['country_hash'])) {
+    // Allow override mode, but only for users with the matching capabilities (the
+    // former anonymous ?country_hash trigger allowed anyone to spoof the country)
+    if (current_user_can('administrator') || current_user_can('shop_manager')) {
       if (isset($_GET['country_code']) && strlen($_GET['country_code']) === 2 && ctype_alpha($_GET['country_code'])) {
         $_SESSION['LocationHelper_country'] = strtoupper($_GET['country_code']);
       } else if (isset($_GET['country_code']) && strlen($_GET['country_code']) === 0) {

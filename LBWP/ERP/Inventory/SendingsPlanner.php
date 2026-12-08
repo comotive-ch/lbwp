@@ -229,24 +229,24 @@ class SendingsPlanner extends ACFBase
       $method = $this->translateShippingMethod($order->get_shipping_method());
       $shippingMethods[$method] = true;
       $html .= '
-        <tr data-shipping="' . $method . '">
+        <tr data-shipping="' . esc_attr($method) . '">
           <td>
-              <strong><a href="' . $order->get_edit_order_url() . '">#' . $order->get_id() . '</a></strong>
+              <strong><a href="' . esc_url($order->get_edit_order_url()) . '">#' . $order->get_id() . '</a></strong>
           </td>
           <td>
               ' . date('d.m.Y', strtotime($order->get_date_created())) . '
           </td>
           <td>
-            ' . $address['company'] . ' ' . $address['firstname'] . ' ' . $address['lastname'] . '<br>
-            ' . $address['street'] . ' ' . $address['addition'] . '<br>
-            ' . $address['postcode'] . ' ' . $address['city'] . '
+            ' . esc_html($address['company']) . ' ' . esc_html($address['firstname']) . ' ' . esc_html($address['lastname']) . '<br>
+            ' . esc_html($address['street']) . ' ' . esc_html($address['addition']) . '<br>
+            ' . esc_html($address['postcode']) . ' ' . esc_html($address['city']) . '
           </td>
-          <td>' . $method . '</td>
+          <td>' . esc_html($method) . '</td>
           <td>
             ' . $this->getOrderPositionHtmlList($order) . '
           </td>
           <td>' . $this->autoSuggestDelievery($method, $address['postcode'], $postCodeSendMap, $autoSuggestMethods) . '</td>
-          <td>' . nl2br($order->get_customer_note()) . '</td>
+          <td>' . nl2br(esc_html($order->get_customer_note())) . '</td>
         </tr>
       ';
     }
@@ -257,7 +257,7 @@ class SendingsPlanner extends ACFBase
       <script>
         jQuery(function() {
           let container = jQuery(".container-filter-shipping");
-          let shippingMethods = ' . json_encode(array_keys($shippingMethods)) . ';
+          let shippingMethods = ' . json_encode(array_keys($shippingMethods), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) . ';
           let html = "";
           shippingMethods.forEach(function(method) {
             html += "<a class=\"filter-shipping\" data-method=\"" + method + "\">" + method + "</a> | ";
@@ -448,24 +448,24 @@ class SendingsPlanner extends ACFBase
         $html .= '
           <tr>
             <td width="10%">
-                <strong><a style="font-size:16px;text-decoration:none;" href="' . $order->get_edit_order_url() . '">#' . $order->get_id() . '</a></strong><br>
-                ' . $order->get_status() . '
+                <strong><a style="font-size:16px;text-decoration:none;" href="' . esc_url($order->get_edit_order_url()) . '">#' . $order->get_id() . '</a></strong><br>
+                ' . esc_html($order->get_status()) . '
             </td>
             <td width="30%">
-              ' . $address['company'] . ' ' . $address['firstname'] . ' ' . $address['lastname'] . '<br>
-              ' . $address['street'] . ' ' . $address['addition'] . '<br>
-              ' . $address['postcode'] . ' ' . $address['city'] . '
+              ' . esc_html($address['company']) . ' ' . esc_html($address['firstname']) . ' ' . esc_html($address['lastname']) . '<br>
+              ' . esc_html($address['street']) . ' ' . esc_html($address['addition']) . '<br>
+              ' . esc_html($address['postcode']) . ' ' . esc_html($address['city']) . '
             </td>
             <td width="30%">
-              ' . $order->get_billing_phone() . '<br>
-              ' . $order->get_billing_email() . '
+              ' . esc_html($order->get_billing_phone()) . '<br>
+              ' . esc_html($order->get_billing_email()) . '
             </td>
             <td width="30%">Unterschrift/Quittiert<br><br><br></td>
           </tr>
           <tr class="line-after">
             <td><strong>Produkte:</strong></td>
             <td colspan="2">' . $this->getOrderPositionHtmlList($order) . '</td>
-            <td>' . $text . '</td>
+            <td>' . esc_html($text) . '</td>
           </tr>
         ';
       } else {
@@ -473,7 +473,7 @@ class SendingsPlanner extends ACFBase
           <tr>
           <tr class="line-after">
             <td><strong>Spezial:</strong></td>
-            <td colspan="3"><br>' . $text . '<br><br></td>
+            <td colspan="3"><br>' . esc_html($text) . '<br><br></td>
           </tr>
         ';
       }
@@ -483,12 +483,12 @@ class SendingsPlanner extends ACFBase
     global $post;
     $additionalInfo = get_post_meta($post->ID, 'additional-info', true);
     if (strlen($additionalInfo) > 0) {
-      $html .= '<p>' . nl2br($additionalInfo) . '</p>';
+      $html .= '<p>' . nl2br(esc_html($additionalInfo)) . '</p>';
     }
 
     // Link to the packing slip endless pdf
     $url = '/wp-admin/admin-ajax.php?action=generate_wpo_wcpdf&_wpnonce=' . wp_create_nonce('generate_wpo_wcpdf') . '&document_type=packing-slip&bulk&order_ids=' . implode('x', $orderIds);
-    $html .= '<a class="invisible-print" href="' . $url . '" target="_blank">Lieferscheine herunterladen/drucken</a> | ';
+    $html .= '<a class="invisible-print" href="' . esc_url($url) . '" target="_blank">Lieferscheine herunterladen/drucken</a> | ';
     $html .= '<a class="invisible-print" href="/wp-admin/post.php?post=' . $post->ID . '&action=edit&show=route-map">Routen-Karte anzeigen</a>';
 
     $html .= '
@@ -547,7 +547,7 @@ class SendingsPlanner extends ACFBase
   {
     $html = '';
     foreach ($order->get_items() as $item) {
-      $html .= $item->get_quantity() . 'x ' . $item->get_name() . '<br>';
+      $html .= intval($item->get_quantity()) . 'x ' . esc_html($item->get_name()) . '<br>';
     }
     return $html;
   }

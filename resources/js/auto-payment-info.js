@@ -33,6 +33,7 @@ function setActions(){
                     ajaxData.url,
                     {
                       action: 'assignPayment',
+                      nonce: ajaxData.nonce,
                       oId: oId,
                       pId: id
                     },
@@ -51,6 +52,7 @@ function setActions(){
         case 'delete':
           data.action = 'deletePaymentRow';
           data.pid = id;
+          data.nonce = ajaxData.nonce;
 
           var confDel = confirm('Eintrag wirklich löschen?');
           if(confDel){

@@ -218,15 +218,42 @@ class PiwikIntegration extends \LBWP\Module\Base
    */
   protected static function queryAdminApi($method, $data = array())
   {
-    $url = 'https://' . self::ADMIN_API_SERVER . '/?module=API';
+    $url = 'https://' . self::getAdminApiServer() . '/?module=API';
     $url.= '&method=' . $method;
-    $url.= '&token_auth=' . self::TOKEN_ADMIN_AUTH;
+    $url.= '&token_auth=' . self::getAdminAuthToken();
     $url.= '&format=json';
     if (count($data) > 0) {
       $url .= '&' . http_build_query($data);
     }
 
     return json_decode(file_get_contents($url), true);
+  }
+
+  /**
+   * The admin api server, can be overridden with a PIWIK_ADMIN_API_SERVER constant
+   * @return string the admin api server
+   */
+  protected static function getAdminApiServer(): string
+  {
+    if (defined('PIWIK_ADMIN_API_SERVER')) {
+      return (string) PIWIK_ADMIN_API_SERVER;
+    }
+
+    return self::ADMIN_API_SERVER;
+  }
+
+  /**
+   * The admin auth token, can be overridden with a PIWIK_ADMIN_AUTH constant so the
+   * legacy wp-config value can be rotated without a code change
+   * @return string the admin auth token
+   */
+  protected static function getAdminAuthToken(): string
+  {
+    if (defined('PIWIK_ADMIN_AUTH')) {
+      return (string) PIWIK_ADMIN_AUTH;
+    }
+
+    return (string) self::TOKEN_ADMIN_AUTH;
   }
 
   /**

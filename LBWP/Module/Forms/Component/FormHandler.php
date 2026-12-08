@@ -102,7 +102,7 @@ class FormHandler extends Base
    */
   protected $spamCheckIgnoredKeys = array(
     'lbwpFormSend', 'sentForm', 'form-token', 'form-nonce',
-    'lbwpHiddenFormFields', 'lbwp-bt-prob'
+    'lbwpHiddenFormFields', 'lbwp-bt-prob', 'lbwpFormLiegeLever'
   );
   /**
    * @var array post key prefixes that carry no user content and must not be spam checked
@@ -196,6 +196,14 @@ class FormHandler extends Base
    * @var int ip reputation score from which on the content spam threshold is lowered
    */
   const BAD_IP_REPUTATION_SCORE = 3;
+  /**
+   * @var int window in seconds for the per-ip rate limits of the public form api
+   */
+  const API_RATE_LIMIT_WINDOW = 600;
+  /**
+   * @var int max email dns checks per ip within the rate limit window
+   */
+  const API_EMAILCHECK_MAX_CALLS = 30;
 
   /**
    * Called at init(50)
@@ -236,22 +244,50 @@ class FormHandler extends Base
   }
 
   /**
-   * Rest endpoints for nonce generation
+   * Rest endpoints for nonce generation. These routes power the public frontend forms and are
+   * intentionally reachable without authentication, the handlers validate their inputs and
+   * rate limit them per ip.
    */
   public function registerApiEndpoint()
   {
     register_rest_route('lbwp/form', 'nonce', array(
       'methods' => \WP_REST_Server::CREATABLE,
-      'callback' => array($this, 'getFormNonce')
+      'callback' => array($this, 'getFormNonce'),
+      'permission_callback' => '__return_true'
     ));
     register_rest_route('lbwp/form', 'emailcheck', array(
       'methods' => \WP_REST_Server::CREATABLE,
-      'callback' => array($this, 'getEmailCheck')
+      'callback' => array($this, 'getEmailCheck'),
+      'permission_callback' => '__return_true'
     ));
     register_rest_route('lbwp/form', 'survey', array(
       'methods' => \WP_REST_Server::CREATABLE,
-      'callback' => array($this, 'getSurveyResult')
+      'callback' => array($this, 'getSurveyResult'),
+      'permission_callback' => '__return_true'
     ));
+  }
+
+  /**
+   * Simple per-ip rate limit based on transients, used by the public form api endpoints
+   * @param string $signature name of the limited endpoint
+   * @param int $maxCalls allowed calls within the window
+   * @return bool true if the caller exceeded the limit
+   */
+  protected function isApiRateLimited($signature, $maxCalls)
+  {
+    $ip = IpReputation::getRequestIp();
+    if (strlen($ip) === 0) {
+      return false;
+    }
+
+    $key = 'lbwp_form_api_' . $signature . '_' . md5($ip);
+    $calls = intval(get_transient($key));
+    if ($calls >= $maxCalls) {
+      return true;
+    }
+
+    set_transient($key, $calls + 1, self::API_RATE_LIMIT_WINDOW);
+    return false;
   }
 
   /**
@@ -266,15 +302,26 @@ class FormHandler extends Base
   }
 
   /**
-   * @return void
+   * @return array|WP_Error
    */
   public function getEmailCheck()
   {
+    if ($this->isApiRateLimited('emailcheck', self::API_EMAILCHECK_MAX_CALLS)) {
+      return new \WP_Error('lbwp_rate_limited', 'Too many requests', array('status' => 429));
+    }
+
     // Basically assume success
-    $email = strtolower(trim($_POST['email']));
+    $email = strtolower(trim((string) ($_POST['email'] ?? '')));
     $response = array('success' => 1, 'message' => '');
     // Get domain from email address
-    $domain = explode('@', $email)[1];
+    $domain = explode('@', $email)[1] ?? '';
+    // Only look up syntactically valid emails, this endpoint is publicly reachable and
+    // would otherwise be an unauthenticated dns oracle for arbitrary input
+    if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+      $response['success'] = 0;
+      $response['message'] = 'email not valid';
+      return $response;
+    }
     if (strlen($domain) > 0) {
       if (!DnsQuery::domainExists($domain)) {
         $response['success'] = 0;
@@ -298,15 +345,28 @@ class FormHandler extends Base
   public function getSurveyResult()
   {
     $html = '';
-    list ($key, $formId) = explode('-', $_REQUEST['id']);
-    $formId = intval($formId);
+    // The id is publicly supplied as "lbwpForm-<postId>[-<counter>]", only accept that format
+    $id = (string) ($_REQUEST['id'] ?? '');
+    if (!preg_match('/^lbwpForm-(\d+)(?:-\d+)*$/', $id, $idMatches)) {
+      return array(
+        'html' => $html,
+        'status' => 'success'
+      );
+    }
+    $formId = intval($idMatches[1]);
     // Load the actual form
     $form = get_post($formId);
+    if ($form === null) {
+      return array(
+        'html' => $html,
+        'status' => 'success'
+      );
+    }
     // See if the setting for survey results is enabled (by parsing the shortcode...)
     $isEnabled = str_contains($form->post_content, 'show_survey_results="1"');
 
     // Only gather results if enabled and valid
-    if ($form->post_type == Posttype::FORM_SLUG && $isEnabled && $key == 'lbwpForm') {
+    if ($form->post_type == Posttype::FORM_SLUG && $isEnabled) {
       // From the form, find out which fields are survey fields (checkbox, radio, dropdown)
       $core = Core::getInstance();
       $surveyFields = array();
@@ -601,7 +661,7 @@ class FormHandler extends Base
     }
 
     // Add a honeypot field and a token
-    $security = '<input type="hidden" name="form-token" value="' . base64_encode(md5(AUTH_KEY)) . '" />' . PHP_EOL;
+    $security = '<input type="hidden" name="form-token" value="' . self::getFormToken() . '" />' . PHP_EOL;
     $security .= '<input type="hidden" name="form-nonce" value="x' . Strings::getRandom(30) . '" />' . PHP_EOL;
     $security .= '<input type="hidden" name="lbwpHiddenFormFields" id="lbwpHiddenFormFields" value="" />' . PHP_EOL;
     $security .= '<input type="hidden" name="lbwp-bt-prob" id="lbwpBtProbField" value="1" />' . PHP_EOL;
@@ -1017,6 +1077,15 @@ class FormHandler extends Base
   }
 
   /**
+   * Static anti-bot token, derived from AUTH_KEY without exposing hashes of it
+   * @return string the token to render and expect
+   */
+  protected static function getFormToken(): string
+  {
+    return hash_hmac('sha256', 'lbwp-form-token', AUTH_KEY);
+  }
+
+  /**
    * Tells if the form is secure, which means if every security check has been passed
    */
   protected function formIsSecure()
@@ -1053,9 +1122,9 @@ class FormHandler extends Base
     }
 
     // Check the token
-    if ($secure && $_POST['form-token'] != base64_encode(md5(AUTH_KEY))) {
+    if ($secure && !hash_equals(self::getFormToken(), (string) $_POST['form-token'])) {
       $secure = false;
-      $errors[] = 'token mismatch, received: ' . $_POST['form-token'] . ' / expected: ' . base64_encode(md5(AUTH_KEY));
+      $errors[] = 'token mismatch';
     }
 
     // Check for the nonce and reset it right after

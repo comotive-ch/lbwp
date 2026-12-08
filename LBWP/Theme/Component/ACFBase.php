@@ -471,23 +471,41 @@ abstract class ACFBase extends Component
    */
   protected function recountRepeaterEntries($postId, $mainKey, $subKeys)
   {
-    $keys = $keys2 = array();
-    foreach ($subKeys as $key) {
-      $keys[] = 'meta_key LIKE "' . $mainKey . '_%_' . $key . '"';
-      $keys2[] = 'meta_key LIKE "_' . $mainKey . '_%_' . $key . '"';
+    if (empty($subKeys)) {
+      return;
     }
-    // Get all according keys of the repeater
+
+    $postId = absint($postId);
+    $keyPattern = '/^[A-Za-z0-9_-]+$/';
+    if (preg_match($keyPattern, $mainKey) !== 1) {
+      return;
+    }
+    foreach ($subKeys as $key) {
+      if (preg_match($keyPattern, $key) !== 1) {
+        return;
+      }
+    }
+
     $db = WordPress::getDb();
-    $raw = $db->get_results('
+    $keys = $keys2 = $patterns = $patterns2 = [];
+    foreach ($subKeys as $key) {
+      $keys[] = 'meta_key LIKE %s';
+      $patterns[] = $mainKey . '_%_' . $key;
+      $keys2[] = 'meta_key LIKE %s';
+      $patterns2[] = '_' . $mainKey . '_%_' . $key;
+    }
+
+    // Get all according keys of the repeater
+    $raw = $db->get_results($db->prepare('
       SELECT meta_id, meta_key FROM ' . $db->postmeta . '
-      WHERE post_id = ' . $postId . ' AND (' . implode(' OR ', $keys) . ')
+      WHERE post_id = %d AND (' . implode(' OR ', $keys) . ')
       ORDER BY meta_key ASC
-    ');
-    $raw2 = $db->get_results('
+    ', $postId, ...$patterns));
+    $raw2 = $db->get_results($db->prepare('
       SELECT meta_id, meta_key FROM ' . $db->postmeta . '
-      WHERE post_id = ' . $postId . ' AND (' . implode(' OR ', $keys2) . ')
+      WHERE post_id = %d AND (' . implode(' OR ', $keys2) . ')
       ORDER BY meta_key ASC
-    ');
+    ', $postId, ...$patterns2));
 
     $fieldCount = count($subKeys);
     $rowsTotal = count($raw) / $fieldCount;
@@ -499,26 +517,26 @@ abstract class ACFBase extends Component
       foreach ($slice as $meta) {
         list($type, $id, $field) = explode('_', $meta->meta_key);
         $newKey = str_replace($id, $i, $meta->meta_key);
-        $db->query('
-          UPDATE ' . $db->postmeta . ' SET meta_key = "' . $newKey . '"
-          WHERE meta_id = ' . $meta->meta_id . ' 
-        ');
+        $db->query($db->prepare('
+          UPDATE ' . $db->postmeta . ' SET meta_key = %s
+          WHERE meta_id = %d
+        ', $newKey, $meta->meta_id));
       }
       foreach ($slice2 as $meta) {
         list($bogus, $type, $id, $field) = explode('_', $meta->meta_key);
         $newKey = str_replace($id, $i, $meta->meta_key);
-        $db->query('
-          UPDATE ' . $db->postmeta . ' SET meta_key = "' . $newKey . '"
-          WHERE meta_id = ' . $meta->meta_id . ' 
-        ');
+        $db->query($db->prepare('
+          UPDATE ' . $db->postmeta . ' SET meta_key = %s
+          WHERE meta_id = %d
+        ', $newKey, $meta->meta_id));
       }
     }
 
     // Finally update the count
-    $db->query('
-      UPDATE ' . $db->postmeta . ' SET meta_value = "' . $rowsTotal . '"
-      WHERE meta_key = "' . $mainKey . '" AND post_id = ' . $postId . '
-    ');
+    $db->query($db->prepare('
+      UPDATE ' . $db->postmeta . ' SET meta_value = %s
+      WHERE meta_key = %s AND post_id = %d
+    ', $rowsTotal, $mainKey, $postId));
   }
 
   /**

@@ -70,7 +70,19 @@ class MostReadTracking
   public function trackHitAjax()
   {
     $postId = intval($_POST['postId']);
-    WordPress::sendJsonResponse(array('c' => $this->trackHit($postId)));
+    // Rate limit per ip and post, the nopriv endpoint can be abused to inflate the counters
+    $ip = isset($_SERVER['REMOTE_ADDR']) ? (string) $_SERVER['REMOTE_ADDR'] : '';
+    $rateLimitKey = 'lbwp_most_read_hit_' . md5($ip . '|' . $postId);
+    if (strlen($ip) > 0 && get_transient($rateLimitKey) !== false) {
+      WordPress::sendJsonResponse(array('c' => 0));
+    }
+
+    $count = $this->trackHit($postId);
+    // Only set the limit once a hit was actually counted
+    if ($count > 0) {
+      set_transient($rateLimitKey, 1, HOUR_IN_SECONDS);
+    }
+    WordPress::sendJsonResponse(array('c' => $count));
   }
 
   /**
@@ -139,8 +151,8 @@ class MostReadTracking
       array($this, 'displayOptionResetDays'),
       'reading'
     );
-    register_setting('reading','most_read_reset_days');
-    register_setting('reading','most_read_switch_from_random');
+    register_setting('reading','most_read_reset_days', 'intval');
+    register_setting('reading','most_read_switch_from_random', 'intval');
   }
 
   /**
@@ -151,14 +163,14 @@ class MostReadTracking
     $field = 'most_read_reset_days';
     $value = get_option($field);
     echo '<p>
-      Alle <input name="'.$field.'" id="'.$field.'" type="number" min="5" value="'.$value.'" class="small-text">
+      Alle <input name="'.$field.'" id="'.$field.'" type="number" min="5" value="'.esc_attr($value).'" class="small-text">
       Tage zurücksetzen.
     </p>';
 
     $field = 'most_read_switch_from_random';
     $value = get_option($field);
     echo '<p>
-      Nach <input name="'.$field.'" id="'.$field.'" type="number" min="200" value="'.$value.'" class="small-text">
+      Nach <input name="'.$field.'" id="'.$field.'" type="number" min="200" value="'.esc_attr($value).'" class="small-text">
       Hits von "Zufall" auf "Meistgelesen" wechseln.
     </p>';
   }

@@ -31,9 +31,13 @@ class Converter
   public static function initialize()
   {
     require_once File::getResourcePath() . '/libraries/cloudconvert/v2/vendor/autoload.php';
-    // TODO: Move this API key out of source code into a WordPress option or constant (e.g. CLOUDCONVERT_API_KEY).
+    // Prefer the key from wp-config (CLOUDCONVERT_API_KEY), the hardcoded one is a legacy fallback
+    $apiKey = defined('CLOUDCONVERT_API_KEY') && strlen(CLOUDCONVERT_API_KEY) > 0
+      ? CLOUDCONVERT_API_KEY
+      : 'eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJhdWQiOiIxIiwianRpIjoiYzA1OWY0NDY5YmNlNjM2YjM4MDU2NmZkYmVmMmFiN2M2MzI5NWY2ZmNjYTViMjhiN2RhOTJhYzcwYzUyOTNlM2ZlMmQyMTM2OGNiZDBmOWUiLCJpYXQiOjE2NDE4MDQ5NzYuMzg1ODk5LCJuYmYiOjE2NDE4MDQ5NzYuMzg1OTAzLCJleHAiOjQ3OTc0Nzg1NzYuMzcxMTcxLCJzdWIiOiIzOTM1Mzc5MyIsInNjb3BlcyI6WyJ1c2VyLnJlYWQiLCJ0YXNrLnJlYWQiLCJ1c2VyLndyaXRlIiwidGFzay53cml0ZSJdfQ.X8PrIbRRA1pGOdyklavR0fKfACcvtdbEm-6vHK6lLn02KlancYnyNLWvsOj-eUECbcISEvJ3oksoN0KCKF2-iizQScyLPJfexs8bLRqISA0lBIJunvpL1jft-qGHJXU47Snnl2G22ilAUg7_cbpaiNtS7Jrxo6LDpC8fWWKL-5Byim3Vv4j2w_1Ewgebhfr-Jt4K4oqncozxrPwh-gJLtc73Fr0IURzhNG9zrRKEREihmxDlickuuUAlgpRpav-D6GdSh8e5ZLzncDc4c0D8BfxTnVWwJPks3gMruEeODVEwihjr7T5-AmJeU9OGcNSFx3PnChJSKC_PFSnBMw6cgpIDO3pS1QMYZCLyosAr3o3PJMrLCsSjIdoxH6hwsd3Q6iCflGwZc1yHLq4qagngSIzMKCxmjJCGh5zR25vzOHQfYqAdkfj9oNuBnMRiCvQ3ZGH6Iykg1EaYgY40iiKU_PIrmRHBY7z3AdSf73VQmhiRjscTXSa2wqXIOLZUqeZfZ1sflqftRwVK1cYVzvVbLg4__ioTiSCss1LZ9CQZbGgMCWAC-r6C08tRwzPj-CxtokBliI8wUjr8lLOq0dgIlg6o2mpQuNcYoTenPI3Es1y6QyZDDDZBzM5RMLBNjl_CXxa1XVSDgsIgfLwrbxTNJmk46ajLggFGgWHUWQQqNEo';
+    // TODO: Rotate this key in the CloudConvert account and remove the fallback once CLOUDCONVERT_API_KEY is set everywhere.
     self::$api = new CloudConvert(array(
-      'api_key' => 'eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJhdWQiOiIxIiwianRpIjoiYzA1OWY0NDY5YmNlNjM2YjM4MDU2NmZkYmVmMmFiN2M2MzI5NWY2ZmNjYTViMjhiN2RhOTJhYzcwYzUyOTNlM2ZlMmQyMTM2OGNiZDBmOWUiLCJpYXQiOjE2NDE4MDQ5NzYuMzg1ODk5LCJuYmYiOjE2NDE4MDQ5NzYuMzg1OTAzLCJleHAiOjQ3OTc0Nzg1NzYuMzcxMTcxLCJzdWIiOiIzOTM1Mzc5MyIsInNjb3BlcyI6WyJ1c2VyLnJlYWQiLCJ0YXNrLnJlYWQiLCJ1c2VyLndyaXRlIiwidGFzay53cml0ZSJdfQ.X8PrIbRRA1pGOdyklavR0fKfACcvtdbEm-6vHK6lLn02KlancYnyNLWvsOj-eUECbcISEvJ3oksoN0KCKF2-iizQScyLPJfexs8bLRqISA0lBIJunvpL1jft-qGHJXU47Snnl2G22ilAUg7_cbpaiNtS7Jrxo6LDpC8fWWKL-5Byim3Vv4j2w_1Ewgebhfr-Jt4K4oqncozxrPwh-gJLtc73Fr0IURzhNG9zrRKEREihmxDlickuuUAlgpRpav-D6GdSh8e5ZLzncDc4c0D8BfxTnVWwJPks3gMruEeODVEwihjr7T5-AmJeU9OGcNSFx3PnChJSKC_PFSnBMw6cgpIDO3pS1QMYZCLyosAr3o3PJMrLCsSjIdoxH6hwsd3Q6iCflGwZc1yHLq4qagngSIzMKCxmjJCGh5zR25vzOHQfYqAdkfj9oNuBnMRiCvQ3ZGH6Iykg1EaYgY40iiKU_PIrmRHBY7z3AdSf73VQmhiRjscTXSa2wqXIOLZUqeZfZ1sflqftRwVK1cYVzvVbLg4__ioTiSCss1LZ9CQZbGgMCWAC-r6C08tRwzPj-CxtokBliI8wUjr8lLOq0dgIlg6o2mpQuNcYoTenPI3Es1y6QyZDDDZBzM5RMLBNjl_CXxa1XVSDgsIgfLwrbxTNJmk46ajLggFGgWHUWQQqNEo',
+      'api_key' => $apiKey,
       'sandbox' => false
     ));
   }
@@ -124,6 +128,8 @@ class Converter
    * @return void|string
    */
   public static function htmlToDoc($content, $name = 'doc', $lang = 'de-CH', $return = false){
+    // Never let the file name escape the upload folder
+    $name = basename(sanitize_file_name($name));
     // Save html content as file
     $htmlFile = File::getNewUploadFolder() . $name . '.html';
     $docxFile = File::getNewUploadFolder() . $name . '.docx';
@@ -171,6 +177,8 @@ class Converter
    */
   public static function htmlToPdf($content, $name = 'doc', $styles = false)
   {
+    // Never let the file name escape the upload folder
+    $name = basename(sanitize_file_name($name));
     // Save html content as file
     $folder = File::getNewUploadFolder();
     $htmlFile = $folder . $name . '.html';
@@ -200,6 +208,8 @@ class Converter
    * @return void|string
    */
   public static function docxToPdf($doc, $name = 'doc', $return = false){
+    // Never let the file name escape the upload folder
+    $name = basename(sanitize_file_name($name));
     $folder = File::getNewUploadFolder();
     $docxFile = $folder . $name . '.docx';
     $pdfFile = $folder . $name . '.pdf';

@@ -125,7 +125,7 @@ var MetaboxHelper = {
 	{
 		var flag = element.closest('.mbh-input').find('select').attr('id');
 		// Save the new order of ids into the post meta
-		jQuery.post(ajaxurl + '?action=updateChosenSortOrder', { flag: flag, ids : list.val() });
+		jQuery.post(ajaxurl + '?action=updateChosenSortOrder', { flag: flag, ids : list.val(), nonce: mbhHelperData.sortNonce });
 	},
 
 	/**
@@ -135,9 +135,13 @@ var MetaboxHelper = {
 	{
 		// Autocomplete for post assign field
 		if (jQuery('#newAssignedItem').length > 0) {
+			var assignSource = '/wp-admin/admin-ajax.php?action=mbhAssignPostsData';
+			if (typeof mbhHelperData !== 'undefined' && mbhHelperData.assignPostsNonce) {
+				assignSource += '&nonce=' + encodeURIComponent(mbhHelperData.assignPostsNonce);
+			}
 			jQuery('#newAssignedItem').autocomplete({
 				minLength : 3,
-				source : '/wp-admin/admin-ajax.php?action=mbhAssignPostsData',
+				source : assignSource,
 				select : function(event, selection) {
 					// Add this to the assigned item list (bottom)
 					MetaboxHelper.addAssignedItem(selection.item.id, selection.item.value);
@@ -224,6 +228,7 @@ var MetaboxHelper = {
 				// Trash the item via ajax and directly save in case the user leaves the page
 				jQuery.post(ajaxurl, {
 					action : 'trashAndRemoveItem',
+					nonce : mbhHelperData.postTypeDropdownNonce,
 					metaKey : choice.closest('.mbh-input').find('select').data('metakey'),
 					elementId : choice.data("id"),
 					postId : jQuery('#post_ID').val()
@@ -265,7 +270,8 @@ var MetaboxHelper = {
 				postType : link.data('post-type'),
 				selectId : link.data('original-select'),
 				optionKey : link.data('option-key'),
-				action : link.data('ajax-action')
+				action : link.data('ajax-action'),
+				nonce : mbhHelperData.postTypeDropdownNonce
 			};
 
 			// Add type information, if given

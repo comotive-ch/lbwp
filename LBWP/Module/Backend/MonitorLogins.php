@@ -60,19 +60,19 @@ class MonitorLogins extends \LBWP\Module\Base
       } else if (!in_array($device, $loginDevices)) {
         $loginDevices[] = $device;
 
-        $ip = $_SERVER['X_REAL_IP'] ?? $_SERVER['REMOTE_ADDR'];
+        $ip = $this->getLoginIp();
         $subject = '[' . LBWP_HOST . '] Login von unbekanntem Gerät';
-        $location = json_decode(file_get_contents('https://ipinfo.io/' . $ip . '/json'));
+        $location = $this->lookupIpLocation($ip);
         $team = defined('LBWP_WESIGN_INSTANCE') && LBWP_WESIGN_INSTANCE === true ? 'Das wesign Team' : 'Das comotive.ch Team';
         $content = Templating::getEmailTemplate('Login von unbekanntem Gerät',
           'Hallo ' . $user->data->user_nicename . '<br/><br/>
           Wir haben einen Login mit deinem Account auf ' . LBWP_HOST . ' mit einem bisher unbekannten Gerät oder Browser festgestellt.' . '<br/><br/>' .
           'Benutzername: ' . $user->data->user_login . '<br/>' .
           'Datum und Zeit: ' . date('d.m.y H:i:s', $_SERVER['REQUEST_TIME'] + get_option('gmt_offset') * HOUR_IN_SECONDS) . '<br/>' .
-          'IP: ' . $ip . '<br/>' .
+          'IP: ' . esc_html($ip) . '<br/>' .
           'Gerät: ' . $browser->platform . ', ' . $browser->device_name . '<br/>' .
           'Browser: ' . $browser->browser . '<br/>' .
-          'Ungefährer Ort: ' . (isset($location->bogon) && $location->bogon === true ? 'Unbekannt' : $location->city . ', ' . $location->region . ' (' . $location->country . ')') . '
+          'Ungefährer Ort: ' . $this->getLocationText($location) . '
           <br/><br/>
           Sofern du dich gerade eingeloggt hast, ist alles in Ordnung. Wenn nicht, empfehlen wir, möglichst schnell <a href="https://' . LBWP_HOST . '/wp-admin/profile.php">dein Passwort zu ändern</a>.<br>
           <br>
@@ -90,5 +90,58 @@ class MonitorLogins extends \LBWP\Module\Base
 
       update_user_meta($user->data->ID, self::USER_DEVICES_META_KEY, $loginDevices);
     }
+  }
+
+  /**
+   * Get the ip address of the login, REMOTE_ADDR is preferred. X_REAL_IP is only used as
+   * a fallback and then must be a valid ip, the header is spoofable if a proxy passes it through.
+   * @return string the ip address or an empty string
+   */
+  protected function getLoginIp(): string
+  {
+    $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    if (strlen($ip) > 0) {
+      return $ip;
+    }
+
+    $headerIp = filter_var($_SERVER['X_REAL_IP'] ?? '', FILTER_VALIDATE_IP);
+    return $headerIp === false ? '' : (string) $headerIp;
+  }
+
+  /**
+   * Resolve the approximate location of an ip via ipinfo.io
+   * @param string $ip the ip to look up
+   * @return object|false the location data or false on any error
+   */
+  protected function lookupIpLocation(string $ip)
+  {
+    if (strlen($ip) === 0) {
+      return false;
+    }
+
+    $context = stream_context_create(['http' => ['timeout' => 5]]);
+    $response = @file_get_contents('https://ipinfo.io/' . rawurlencode($ip) . '/json', false, $context);
+    if ($response === false) {
+      return false;
+    }
+
+    $decoded = json_decode($response);
+    return is_object($decoded) ? $decoded : false;
+  }
+
+  /**
+   * Build the escaped location line of the warning mail
+   * @param object|false $location the ipinfo result, false if unavailable
+   * @return string the html escaped location text
+   */
+  protected function getLocationText($location): string
+  {
+    if ($location === false || !empty($location->bogon)) {
+      return 'Unbekannt';
+    }
+
+    return esc_html((string) ($location->city ?? '')) . ', ' .
+      esc_html((string) ($location->region ?? '')) . ' (' .
+      esc_html((string) ($location->country ?? '')) . ')';
   }
 }

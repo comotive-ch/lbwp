@@ -446,7 +446,8 @@ LbwpFormEditor.Form = {
 	{
 		var data = {
 			formJson: JSON.stringify(LbwpFormEditor.Data),
-			action: 'updateFormHtml'
+			action: 'updateFormHtml',
+			nonce: LbwpFormEditor.Nonce
 		};
 		var current = current;
 		// Get the UI and form infos

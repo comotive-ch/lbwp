@@ -107,10 +107,10 @@ class GutenCheck
     foreach ($results as $result) {
       $html .= '
         <tr>
-          <td>' . $result['ID'] . '</td>
-          <td>' . $result['post_title'] . '</td>
-          <td>' . $result['post_modified'] . '</td>
-          <td><a href="/wp-admin/post.php?post=' . $result['ID'] . '&action=edit">Bearbeiten</a></td>
+          <td>' . intval($result['ID']) . '</td>
+          <td>' . esc_html($result['post_title']) . '</td>
+          <td>' . esc_html($result['post_modified']) . '</td>
+          <td><a href="/wp-admin/post.php?post=' . intval($result['ID']) . '&action=edit">Bearbeiten</a></td>
         </tr>
       ';
     }

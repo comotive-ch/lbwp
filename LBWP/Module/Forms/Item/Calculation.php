@@ -2,6 +2,8 @@
 
 namespace LBWP\Module\Forms\Item;
 
+use LBWP\Util\Strings;
+
 /**
  * This will display a calculation
  * @package LBWP\Module\Forms\Item
@@ -13,6 +15,10 @@ class Calculation extends Base
    * @var int internal counter to use this field multiple times
    */
   protected static $internalCounter = 0;
+  /**
+   * @var int number of calculations rendered per field, one is picked randomly by the js
+   */
+  const CALC_SET_SIZE = 100;
   /**
    * @var array set the field config for this field
    */
@@ -41,6 +47,34 @@ class Calculation extends Base
     $this->params['pflichtfeld'] = 'ja';
     $this->params['description'] = 'Rechnung - Schutz vor Spam';
     $this->params['feldname'] = 'Spamschutz';
+  }
+
+  /**
+   * Verify the submitted answer against the calculation set identified by the set id.
+   * The set is derived deterministically from the set id, the expected answer hashes
+   * never reach the page source and nothing has to be stored server side.
+   * @param string $value the answer typed by the user
+   * @param string $challenge the "<setId>|<token>" pair set by the calculation script
+   * @return bool true if the answer matches the shown calculation
+   */
+  protected function isAnswerCorrect($value, $challenge)
+  {
+    list($setId, $token) = array_pad(explode('|', $challenge, 2), 2, '');
+    if (!preg_match('/^[a-zA-Z0-9]{32}$/', $setId) || !preg_match('/^[a-f0-9]{32}$/', $token)) {
+      return false;
+    }
+
+    // Find out which calculation of the set was shown, the whole set is derived from the id
+    for ($i = 0; $i < self::CALC_SET_SIZE; $i++) {
+      if (!hash_equals($this->getCalculationToken($setId, $i), $token)) {
+        continue;
+      }
+
+      list(, $hash) = $this->getCalculation($setId, $i);
+      return hash_equals($hash, md5($value . LOGGED_IN_KEY));
+    }
+
+    return false;
   }
 
   /**
@@ -86,7 +120,7 @@ class Calculation extends Base
       $value = $_POST[$this->get('id')];
       // If the form is being executed, check if the calculation is correct
       if ($this->formHandler->executingForm) {
-        if ($_POST['lbwpFormLiegeLever'] != md5($value . LOGGED_IN_KEY)) {
+        if (!$this->isAnswerCorrect($value, (string) ($_POST['lbwpFormLiegeLever'] ?? ''))) {
           $this->formHandler->fieldError = true;
         }
       }
@@ -107,22 +141,25 @@ class Calculation extends Base
    */
   protected function addCalculatorScript($id)
   {
-    // First, get calculations
+    // The calculations are derived from the set id, only the display strings reach
+    // the page source, the answer hashes stay on the server
+    $setId = Strings::getRandom(32);
     $calculations = array();
-    for ($i = 0; $i < 100; $i++) {
-      list($key, $value) = $this->getCalculation();
-      $calculations[$key] = $value;
+    for ($i = 0; $i < self::CALC_SET_SIZE; $i++) {
+      list($token, $hash, $display) = $this->getCalculation($setId, $i);
+      $calculations[$token] = $display;
     }
 
     // The script code
     return '
       <script type="text/javascript">
         jQuery(function() {
-          var calcObject = ' . json_encode($calculations) . ';
-          var calcKeys = ' . json_encode(array_keys($calculations)) . ';
+          var calcSet = "' . esc_js($setId) . '";
+          var calcObject = ' . json_encode($calculations, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) . ';
+          var calcKeys = ' . json_encode(array_keys($calculations), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) . ';
           var randomIndex = Math.floor(Math.random() * (calcKeys.length-1 - 0)) + 0;
           var calcRandomKey = calcKeys[randomIndex];
-          jQuery("#lfll_' . $id . '").val(calcRandomKey);
+          jQuery("#lfll_' . $id . '").val(calcSet + "|" + calcRandomKey);
           jQuery("#lfci_' . $id . '").html(calcObject[calcRandomKey]);
         });
       </script>
@@ -130,23 +167,40 @@ class Calculation extends Base
   }
 
   /**
-   * @return array 0=key 1=calculation
+   * The opaque token of one calculation of a set, derived from the set id
+   * @param string $setId the id of the rendered set
+   * @param int $index the index within the set
+   * @return string the 32 char token
    */
-  protected function getCalculation()
+  protected function getCalculationToken($setId, $index)
   {
-     // Generate a calculation
-    $first = mt_rand(5,10);
-    $second = mt_rand(1,5);
-    switch (mt_rand(1,3)) {
-      case 1:
+    return md5($setId . '|' . $index . '|token');
+  }
+
+  /**
+   * Build one deterministic calculation of a set, so the server can recompute the
+   * whole set from the set id alone during verification
+   * @param string $setId the id of the rendered set
+   * @param int $index the index within the set
+   * @return array 0=opaque token 1=expected answer hash 2=calculation for display
+   */
+  protected function getCalculation($setId, $index)
+  {
+    // Derive the numbers from the set id, mt_rand must not be used for the spam check
+    $seed = md5($setId . '|' . $index);
+    $first = 5 + (hexdec(substr($seed, 0, 4)) % 6);
+    $second = 1 + (hexdec(substr($seed, 4, 4)) % 5);
+    $operatorIndex = hexdec(substr($seed, 8, 4)) % 3;
+    switch ($operatorIndex) {
+      case 0:
         $operator = '-';
         $result = $first - $second;
         break;
-      case 2:
+      case 1:
         $operator = 'x';
         $result = $first * $second;
         break;
-      case 3:
+      case 2:
       default:
         $operator = '+';
         $result = $first + $second;
@@ -154,6 +208,7 @@ class Calculation extends Base
     }
 
     return array(
+      $this->getCalculationToken($setId, $index),
       md5($result . LOGGED_IN_KEY),
       $first . '&nbsp;' . $operator . '&nbsp;' . $second
     );

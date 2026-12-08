@@ -392,10 +392,10 @@ class ChromaDB
     curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
     curl_setopt($ch, CURLOPT_TIMEOUT, 5);
 
-    // On local dev go trough our orpxy
+    // On local dev go through our proxy, the url is overridable via LBWP_SQUID_PROXY_URL
     if (defined('LOCAL_DEVELOPMENT')) {
-      curl_setopt($ch, CURLOPT_PROXY, 'http://194.182.165.126');
-      curl_setopt($ch, CURLOPT_PROXYPORT, '3128');
+      $proxyUrl = defined('LBWP_SQUID_PROXY_URL') ? LBWP_SQUID_PROXY_URL : 'http://194.182.165.126:3128';
+      curl_setopt($ch, CURLOPT_PROXY, $proxyUrl);
       curl_setopt($ch, CURLOPT_PROXYUSERPWD, LBWP_SQUID_PROXY_AUTH);
     }
 

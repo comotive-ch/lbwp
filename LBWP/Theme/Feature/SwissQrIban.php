@@ -153,7 +153,16 @@ class SwissQrIban
    */
   public function addQrPaymentSlip($type, $order)
   {
-    if($type != 'invoice' || isset($_GET['pdf-is-offer-mode'])){
+    if ($type != 'invoice') {
+      return;
+    }
+
+    // Offer mode is an admin-only toggle during PDF generation (see ERP/Inventory/OfferDocument),
+    // never honor it from frontend requests
+    $isOfferMode = isset($_GET['pdf-is-offer-mode'])
+      && is_admin()
+      && current_user_can('edit_shop_orders');
+    if ($isOfferMode) {
       return;
     }
 

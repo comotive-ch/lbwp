@@ -232,9 +232,22 @@ class Payrexx extends Base
   {
     require_once ABSPATH . '/wp-content/plugins/lbwp/resources/libraries/payrexx/autoload.php';
 
-    $prxData = wp_cache_get($_POST['dataKey'], 'Payrexx');
+    $dataKey = isset($_POST['dataKey']) ? (string) $_POST['dataKey'] : '';
+    $prxData = $dataKey !== '' ? wp_cache_get($dataKey, 'Payrexx') : false;
     if ($prxData === false || strlen($prxData['instance_name']) == 0 || strlen($prxData['instance_api_secret']) == 0) {
       WordPress::sendJsonResponse('cancelled');
+    }
+
+    // Only count invoice creation calls, the status polling reuses the same key
+    $isCreation = !isset($_POST['invoiceId']) || $_POST['invoiceId'] === 'false';
+    if ($isCreation) {
+      // Rate limit the public endpoint per IP to slow down invoice spam
+      $rateKey = 'payrexx_payment_rl_' . substr(md5($_SERVER['REMOTE_ADDR'] ?? ''), 0, 16);
+      $hits = intval(wp_cache_get($rateKey, 'Payrexx'));
+      if ($hits >= 10) {
+        WordPress::sendJsonResponse('cancelled');
+      }
+      wp_cache_set($rateKey, $hits + 1, 'Payrexx', 300);
     }
 
     // $instanceName is a part of the url where you access your payrexx installation.
@@ -251,7 +264,8 @@ class Payrexx extends Base
     $secret = $prxData['instance_api_secret'];
     $payrexx = new \Payrexx\Payrexx($instanceName, $secret, '', $apiDomain);
 
-    $paymentId = ($_POST['invoiceId'] == 'false') ? false : $_POST['invoiceId'];
+    // Only allow alphanumeric invoice ids from the request
+    $paymentId = (isset($_POST['invoiceId']) && $_POST['invoiceId'] !== 'false' && preg_match('/^[a-zA-Z0-9_-]+$/', (string) $_POST['invoiceId'])) ? (string) $_POST['invoiceId'] : false;
 
     // Only allow the amount to be overridden by the configured dynamic amount field
     if (strlen($prxData['fields_amount']) > 0) {

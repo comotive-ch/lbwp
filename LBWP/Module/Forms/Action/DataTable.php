@@ -359,14 +359,14 @@ class DataTable extends Base
     // Create the content and replace variables
     $content = str_replace(PHP_EOL, '<br />', $this->params['notify_mail_content']);
     foreach ($data as $field) {
-      $content = str_replace('{' . $field['id'] . '}', $field['value'], $content);
+      $content = str_replace('{' . $field['id'] . '}', esc_html($field['value']), $content);
     }
 
     // Maybe add event title to subject or content
     if ($this->params['event_id'] > 0) {
       $event = get_post($this->params['event_id']);
       $subject = str_replace('{event-title}', $event->post_title, $subject);
-      $content = str_replace('{event-title}', $event->post_title, $content);
+      $content = str_replace('{event-title}', esc_html($event->post_title), $content);
     }
 
     // Also input the form data if needed
@@ -379,7 +379,7 @@ class DataTable extends Base
     // Eventually add the edit link
     if ($this->params['notify_mail_setting'] == 2) {
       $url = Strings::attachParam('tsid', $tsid, $url);
-      $content .= '<br/><br/><a href="' . $url . '">' . __('Sie können Ihre Daten hier bearbeiten.', 'lbwp') . '</a>';
+      $content .= '<br/><br/><a href="' . esc_url($url) . '">' . __('Sie können Ihre Daten hier bearbeiten.', 'lbwp') . '</a>';
     }
 
     // Create the mail object

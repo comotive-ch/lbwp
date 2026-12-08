@@ -29,7 +29,6 @@ class Export extends Component
   {
     add_action('admin_menu', array($this, 'addSubmenuPage'));
     add_action('admin_init', array($this, 'maybeRunExport'));
-    //add_action('wp', array($this, 'maybeRunExportExternal'));
 
     if(is_user_logged_in() && user_can(get_current_user_id(), 'manage_woocommerce')){
       add_filter('woocommerce_rest_check_permissions', '__return_true');
@@ -39,25 +38,10 @@ class Export extends Component
   /**
    * @return void
    */
-  public function maybeRunExportExternal()
-  {
-    // TODO: This endpoint uses a hardcoded secret for authentication. Verify whether it is still in use
-    // and replace with a proper WordPress option-based secret or remove the endpoint entirely.
-    if (isset($_REQUEST['shop-export']) && $_REQUEST['allowExternal'] == '739ztuhgoroz8053z3qhigrw08z53ihgo') {
-      if (isset($_POST['postType']) && $_POST['postType'] == 'shop_subscription') {
-        $this->exportCSVSubscriptions();
-      } else {
-        $this->exportCSVOrders();
-      }
-    }
-  }
-
-  /**
-   * @return void
-   */
   public function maybeRunExport()
   {
     if (isset($_REQUEST['shop-export']) && current_user_can('administrator')) {
+      check_admin_referer('aboon_shop_export', '_wpnonce_export');
       if (isset($_POST['postType']) && $_POST['postType'] == 'shop_subscription') {
         $this->exportCSVSubscriptions();
       } else {
@@ -66,6 +50,7 @@ class Export extends Component
     }
 
     if(isset($_POST['template-save']) && current_user_can('administrator')){
+      check_admin_referer('aboon_shop_export', '_wpnonce_export');
       $templates = get_option('aboon-shop-export-templates');
       $templates = !is_array($templates) ? [] : $templates;
       $_POST['template-name'] = !isset($_POST['template-name']) || strlen(isset($_POST['template-name'])) == 0 ? 'Vorlage ' . (count($templates) + 1) : $_POST['template-name'];
@@ -77,6 +62,7 @@ class Export extends Component
     }
 
     if(isset($_POST['template-delete']) && !empty($_POST['template-selected']) && current_user_can('administrator')){
+      check_admin_referer('aboon_shop_export', '_wpnonce_export');
       $templates = get_option('aboon-shop-export-templates');
       unset($templates[$_POST['template-selected']]);
 
@@ -164,12 +150,12 @@ class Export extends Component
 
     if(is_array($templates) && !empty($templates)){
       echo '<h2>Vorlagen</h2>
-      <form method="post"><select name="template-selected" required><option disabled selected>Vorlage wählen...</option>';
+      <form method="post">' . wp_nonce_field('aboon_shop_export', '_wpnonce_export', true, false) . '<select name="template-selected" required><option disabled selected>Vorlage wählen...</option>';
 
       $n = 0;
       foreach ($templates as $key => $template){
         $name = strlen($template['template-name']) > 0 ? $template['template-name'] : 'Vorlage ' . (++$n);
-        echo '<option value="' . $key . '">' . $name . '</option>';
+        echo '<option value="' . esc_attr($key) . '">' . esc_html($name) . '</option>';
       }
 
       echo '</select>
@@ -179,7 +165,7 @@ class Export extends Component
     }
 
     if(isset($_POST['template'])){
-      echo '<p><b><i>Vorlage «' . $_POST['template']['template-name'] . '» geladen.</i></b></p>';
+      echo '<p><b><i>Vorlage «' . esc_html($_POST['template']['template-name'] ?? '') . '» geladen.</i></b></p>';
     }
 
     if(isset($_POST['template-delete'])){
@@ -195,6 +181,7 @@ class Export extends Component
 
     echo '
         <form method="POST">
+          ' . wp_nonce_field('aboon_shop_export', '_wpnonce_export', true, false) . '
           <h2>Datentyp</h2>
           <p><label><input type="radio" name="postType" value="shop_order"' .
           (!isset($_POST['template']) || $_POST['template']['postType'] === 'shop_order' ? ' checked' : '') . '> Bestellungen</label></p>
@@ -254,8 +241,8 @@ class Export extends Component
           <h2>Datumsbereich</h2>
           <p>Leer lassen um gesamte Datenbank zu exportieren.</p>
           <p>
-            <label><input type="text" name="dateFrom" class="jq-date" value="' . ($_POST['template']['dateFrom'] ?? '') . '" placeholder="Datum von"></label>
-            <label> <input type="text" name="dateTo" class="jq-date" value="' . ($_POST['template']['dateTo'] ?? '') . '" placeholder="Datum bis"></label>
+            <label><input type="text" name="dateFrom" class="jq-date" value="' . esc_attr($_POST['template']['dateFrom'] ?? '') . '" placeholder="Datum von"></label>
+            <label> <input type="text" name="dateTo" class="jq-date" value="' . esc_attr($_POST['template']['dateTo'] ?? '') . '" placeholder="Datum bis"></label>
           </p>
           
           <h2>Produktfilter</h2>
@@ -385,10 +372,10 @@ class Export extends Component
     if (strlen($_POST['dateFrom']) > 0 && strlen($_POST['dateTo']) > 0) {
       $db = WordPress::getDb();
       if (!Util::isHposActive()) {
-        $queryArgs['subscriptions_per_page'] = intval($db->get_var('
+        $queryArgs['subscriptions_per_page'] = intval($db->get_var($db->prepare('
           SELECT COUNT(ID) FROM ' . $db->posts . ' WHERE post_type = "shop_subscription"
-          AND post_date BETWEEN "' . $_POST['dateFrom'] . '" AND "' . $_POST['dateTo'] . '"
-        '));
+          AND post_date BETWEEN %s AND %s
+        ', sanitize_text_field($_POST['dateFrom']), sanitize_text_field($_POST['dateTo']))));
       }
     }
 

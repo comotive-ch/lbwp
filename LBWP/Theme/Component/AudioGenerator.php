@@ -97,7 +97,13 @@ class AudioGenerator extends ACFBase
    */
   public function registerAudioBackgroundCron()
   {
+    // Only users allowed to edit the post may trigger the paid audio generation
     $postId = intval($_POST['postId']);
+    if (!current_user_can('edit_post', $postId) || !isset($_POST['nonce'])
+      || wp_verify_nonce($_POST['nonce'], 'lbwp_audio_generation') === false) {
+      WordPress::sendJsonResponse(array('success' => false));
+    }
+
     if (isset($_POST['index'])) {
       $postId .= ';' . intval($_POST['index']);
     }
@@ -114,6 +120,11 @@ class AudioGenerator extends ACFBase
   public function getCountRealContentWords()
   {
     $postId = intval($_POST['postId']);
+    if (!current_user_can('edit_post', $postId) || !isset($_POST['nonce'])
+      || wp_verify_nonce($_POST['nonce'], 'lbwp_audio_generation') === false) {
+      return;
+    }
+
     $post = get_post($postId);
 
     if (!$post instanceof \WP_Post) {
@@ -136,6 +147,11 @@ class AudioGenerator extends ACFBase
   public function checkAudioGenerationStatus()
   {
     $postId = intval($_POST['postId']);
+    if (!current_user_can('edit_post', $postId) || !isset($_POST['nonce'])
+      || wp_verify_nonce($_POST['nonce'], 'lbwp_audio_generation') === false) {
+      WordPress::sendJsonResponse(array('success' => false, 'message' => 'Post not found'));
+    }
+
     $post = get_post($postId);
 
     if (!$post instanceof \WP_Post) {
@@ -462,12 +478,14 @@ class AudioGenerator extends ACFBase
     echo '
       <script>
         var lbwpAudioGenerationArrayType = ' . ($isArrayType ? 'true' : 'false') . ';
+        var lbwpAudioGenerationNonce = \'' . wp_create_nonce('lbwp_audio_generation') . '\';
         jQuery(document).ready(function() {
           jQuery(".lbwp-create-ai-audio").click(function() {
             var button = jQuery(this);
             var index = button.attr("data-index");
             var data = {
               action: "register_audio_background_cron",
+              nonce: lbwpAudioGenerationNonce,
               postId: ' . $post->ID . '
             };
             if (typeof(index) !== "undefined") {
@@ -492,6 +510,7 @@ class AudioGenerator extends ACFBase
             // Use word count ajax call
             jQuery.post(ajaxurl, {
               action: "count_real_content_words",
+              nonce: lbwpAudioGenerationNonce,
               postId: ' . $post->ID . '
             }, function(response) {
               if (response.success) {
@@ -517,6 +536,7 @@ class AudioGenerator extends ACFBase
           function lbwpCheckAudioGenerationStatus() {
             jQuery.post(ajaxurl, {
               action: "check_audio_generation_status",
+              nonce: lbwpAudioGenerationNonce,
               postId: ' . $post->ID . '
             }, function(response) {
               if (response.success) {

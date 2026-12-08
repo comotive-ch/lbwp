@@ -176,9 +176,10 @@ class QwenEmbedder4b implements Embedder
       'Authorization: Bearer ' . $this->apiSecret
     ]);
 
+    // On local dev go through our proxy, the url is overridable via LBWP_SQUID_PROXY_URL
     if (defined('LOCAL_DEVELOPMENT')) {
-      curl_setopt($curl, CURLOPT_PROXY, 'http://194.182.165.126');
-      curl_setopt($curl, CURLOPT_PROXYPORT, '3128');
+      $proxyUrl = defined('LBWP_SQUID_PROXY_URL') ? LBWP_SQUID_PROXY_URL : 'http://194.182.165.126:3128';
+      curl_setopt($curl, CURLOPT_PROXY, $proxyUrl);
       curl_setopt($curl, CURLOPT_PROXYUSERPWD, LBWP_SQUID_PROXY_AUTH);
     }
 

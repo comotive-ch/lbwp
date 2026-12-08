@@ -316,15 +316,13 @@ class Shop extends Component
    */
   public static function setApiUserContext()
   {
-    $db = WordPress::getDb();
     if (!isset($_COOKIE['wordpress_logged_in_' . COOKIEHASH])) {
       return;
     }
 
-    list($email) = explode('|', $_COOKIE['wordpress_logged_in_' . COOKIEHASH]);
-    if (strlen($email) > 0 && (Strings::isEmail($email) || $email == Strings::forceSlugString($email, true))) {
-      $id = $db->get_var($db->prepare('SELECT ID FROM ' . $db->users . ' WHERE user_login = %s', $email));
-      wp_set_current_user($id);
+    $userId = intval(wp_validate_auth_cookie('', 'logged_in'));
+    if ($userId > 0) {
+      wp_set_current_user($userId);
     }
   }
 

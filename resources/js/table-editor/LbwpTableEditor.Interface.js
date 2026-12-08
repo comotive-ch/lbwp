@@ -46,7 +46,8 @@ LbwpTableEditor.Interface = {
 		var data = {
 			tableId: LbwpTableEditor.Core.tableId,
 			isNew : LbwpTableEditor.Core.isNewTable,
-			action: 'getTableInterfaceHtml'
+			action: 'getTableInterfaceHtml',
+			nonce: LbwpTableEditor.Nonce
 		};
 
 		// Get the UI and form infos

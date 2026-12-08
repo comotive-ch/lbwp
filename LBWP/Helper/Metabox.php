@@ -65,7 +65,7 @@ class Metabox
   /**
    * @var int the version of this class
    */
-  const VERSION = 20;
+  const VERSION = 22;
   /**
    * @var string merged fields metabox id
    */
@@ -137,6 +137,22 @@ class Metabox
   }
 
   /**
+   * Recursively sanitize a submitted meta value before storing it in the order meta
+   * @param mixed $value the raw submitted value
+   * @return mixed the sanitized value
+   */
+  protected static function sanitizeMetaValue($value)
+  {
+    if (is_array($value)) {
+      return array_map(function ($item) {
+        return self::sanitizeMetaValue($item);
+      }, $value);
+    }
+
+    return sanitize_text_field((string) $value);
+  }
+
+  /**
    * @param int $orderId
    * @param \WC_Order $order
    * @return void
@@ -151,7 +167,7 @@ class Metabox
     foreach ($this->fields as $fields) {
       foreach ($fields as $field) {
         $postKey = $orderId . '_' . $field['key'];
-        $value = $_POST[$postKey];
+        $value = isset($_POST[$postKey]) ? self::sanitizeMetaValue($_POST[$postKey]) : null;
         if ($value === null) {
           continue;
         }
@@ -312,6 +328,11 @@ class Metabox
         array('jquery'),
         self::VERSION
       );
+      wp_localize_script('metabox-helper-backend-js', 'mbhHelperData', array(
+        'sortNonce' => wp_create_nonce('lbwp_chosen_sort_order'),
+        'postTypeDropdownNonce' => wp_create_nonce('lbwp_post_type_dropdown'),
+        'assignPostsNonce' => wp_create_nonce('lbwp_assign_posts_data'),
+      ));
       wp_enqueue_script(
         'metabox-helper-image-uploader-js',
         '/wp-content/plugins/lbwp/resources/js/jquery-wpattachment.js',
@@ -688,10 +709,12 @@ class Metabox
    * @param $postId
    * @param $field
    * @param $boxId
+   * @return void
    */
   public function saveGroup($postId, $field, $boxId)
   {
-    update_post_meta($postId, 'mbh-group-list', $_POST['mbh-group']);
+    $groups = isset($_POST['mbh-group']) && is_array($_POST['mbh-group']) ? $_POST['mbh-group'] : array();
+    update_post_meta($postId, 'mbh-group-list', array_map('sanitize_text_field', $groups));
   }
 
   /**
@@ -1499,7 +1522,7 @@ class Metabox
     // Always print the JS variable, even if empty
     $html .= '
       <script type="text/javascript">
-        var mbhAssignedPostsData = ' . json_encode($items) . ';
+        var mbhAssignedPostsData = ' . json_encode($items, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) . ';
       </script>
       <div id="mbh-assign-posts-container"></div>
     ';
@@ -1574,7 +1597,7 @@ class Metabox
 
     // Replace in the input field
     $input = '
-      <input type="checkbox" id="' . $key . '" name="' . $name . '" value="' . $value . '" ' . $selected . $attr . ' />
+      <input type="checkbox" id="' . $key . '" name="' . $name . '" value="' . esc_attr($value) . '" ' . $selected . $attr . ' />
       <label for="' . $key . '">' . $description . '</label>
     ';
     if ($template) {
@@ -1620,7 +1643,7 @@ class Metabox
 
     // Replace in the input field
     $html = '
-      <input type="radio" id="' . $key . '" name="' . $name . '" value="' . $value . '" ' . checked($args['selected'], true, false) . $attr . ' />
+      <input type="radio" id="' . $key . '" name="' . $name . '" value="' . esc_attr($value) . '" ' . checked($args['selected'], true, false) . $attr . ' />
       <label for="' . $key . '">' . $description . '</label>
     ';
 
@@ -1745,7 +1768,7 @@ class Metabox
           });
         }(jQuery));
       </script>
-    ', $key, $attachmentsHtml, $postId, $args['uploaderButtonText'], $key, json_encode($args), $sortableCommand);
+    ', $key, $attachmentsHtml, $postId, $args['uploaderButtonText'], $key, json_encode($args, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP), $sortableCommand);
 
     $html = str_replace('{description}', $description, $html);
     $html = str_replace('{media}', $input, $html);
@@ -2055,10 +2078,14 @@ class Metabox
 
   /**
    * Ajax callback for assign posts auto complete
+   * @param array $types the post types to search in
+   * @return void
    */
   public static function ajaxAssignPostsData($types)
   {
-    // TODO: This admin AJAX handler has no nonce check. Add wp_verify_nonce() here and pass the nonce from JS.
+    // Read-only autocomplete, but still verify the request comes from the metabox helper js
+    check_ajax_referer('lbwp_assign_posts_data', 'nonce');
+
     $results = array();
     $term = isset($_GET['term']) ? wp_unslash((string) $_GET['term']) : '';
 
@@ -2111,7 +2138,7 @@ class Metabox
         </div>',
         number_format(100 * ($height / $width), 2, '.', ''),
         $width,
-        $url
+        esc_url($url)
       );
     } else {
       // "Just a file"
@@ -2121,8 +2148,8 @@ class Metabox
           <img src="' . get_bloginfo('url') . '/wp-includes/images/media/document.png">
           <p><strong><a href="%s" target="_blank">%s</a></strong></p>
         </div>',
-        $fileUrl,
-        $attachment->post_title
+        esc_url($fileUrl),
+        esc_html($attachment->post_title)
       );
     }
     return $container;

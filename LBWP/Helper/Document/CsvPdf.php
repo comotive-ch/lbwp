@@ -57,7 +57,7 @@ class CsvPdf
       $innerKeys = array_keys($data[$keys[0]]);
       $html .= '
         <tr>
-          <td colspan="' . $cols . '"><strong>' . $data[$keys[0]][$innerKeys[0]] . '</strong><br /></td>
+          <td colspan="' . $cols . '"><strong>' . esc_html((string) $data[$keys[0]][$innerKeys[0]]) . '</strong><br /></td>
         </tr>
       ';
       // Unset this row for the data traversal
@@ -71,12 +71,14 @@ class CsvPdf
         $attr = '';
         $meta = explode('::', $key);
         if (isset($meta[1]) && strlen($meta[1]) > 0) {
-          $attr = ' align="' . $meta[1] . '"';
+          $attr = ' align="' . esc_attr($meta[1]) . '"';
         }
         if (isset($meta[2]) && strlen($meta[2]) > 0) {
-          $attr = ' width="' . $meta[2] . '"';
+          $attr = ' width="' . esc_attr($meta[2]) . '"';
         }
-        $html .= '<td'.$attr.'>' . html_entity_decode($cell, ENT_QUOTES, 'UTF-8') . '</td>';
+        // Decode first so pre-escaped csv values render correctly, then escape so
+        // decoded tags/entities from the csv can't be interpreted by writeHTML
+        $html .= '<td'.$attr.'>' . esc_html(html_entity_decode((string) $cell, ENT_QUOTES, 'UTF-8')) . '</td>';
       }
       $html .= '</tr>';
     }

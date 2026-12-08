@@ -36,7 +36,7 @@ class WidgetTextareaFormField extends AbstractFormField
     $html = '
     <p>
         <label for="' . $this->getWidget()->get_field_id($this->getSlug()) . '">' . $this->getLabel() . '</label>
-        <textarea class="widefat" name="' . $this->getWidget()->get_field_name($this->getSlug()) . '" id="' . $this->getWidget()->get_field_id($this->getSlug()) . '">' . $value . '</textarea>
+        <textarea class="widefat" name="' . $this->getWidget()->get_field_name($this->getSlug()) . '" id="' . $this->getWidget()->get_field_id($this->getSlug()) . '">' . esc_textarea($value) . '</textarea>
     </p>
     ';
     return $html;

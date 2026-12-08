@@ -46,7 +46,7 @@ class RelatedPosts
           'lbwpRelatedPosts',
           array()
         );
-        register_setting('reading','lbwpRelatedPostsNumber');
+        register_setting('reading','lbwpRelatedPostsNumber', 'intval');
       });
     }
   }
@@ -89,7 +89,7 @@ class RelatedPosts
    */
   public function settingsNumber()
   {
-    echo '<input type="number" name="lbwpRelatedPostsNumber" id="lbwpRelatedPostsNumber" value="' . get_option('lbwpRelatedPostsNumber') . '" class="small-text">';
+    echo '<input type="number" name="lbwpRelatedPostsNumber" id="lbwpRelatedPostsNumber" value="' . esc_attr(get_option('lbwpRelatedPostsNumber')) . '" class="small-text">';
   }
 
   /**

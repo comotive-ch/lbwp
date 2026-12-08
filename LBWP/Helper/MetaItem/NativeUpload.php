@@ -84,9 +84,9 @@ class NativeUpload
     // Only display file info and deletion info, if a file is available
     if (is_array($file)) {
       $html .= '<p>
-        <input type="hidden" id="delete_' . $key . '" name="delete_' . $key . '" value="0" />
-        <a href="' . $file['url'] . '" target="_blank">' . $file['name'] . '</a>
-        <a href="#" class="delete-native-file" data-id="delete_' . $key . '">(Löschen)</a>
+        <input type="hidden" id="delete_' . esc_attr($key) . '" name="delete_' . esc_attr($key) . '" value="0" />
+        <a href="' . esc_url($file['url']) . '" target="_blank">' . esc_html($file['name']) . '</a>
+        <a href="#" class="delete-native-file" data-id="delete_' . esc_attr($key) . '">(Löschen)</a>
       </p>';
     }
 

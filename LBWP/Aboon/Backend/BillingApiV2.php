@@ -66,8 +66,13 @@ class BillingApiV2 extends Component
   {
     $db = WordPress::getDb();
     $keys = $db->get_col('SELECT consumer_secret FROM ' . $db->prefix . 'woocommerce_api_keys');
+    // Reject empty checks and compare in constant time
+    if (!is_string($check) || strlen($check) === 0) {
+      return false;
+    }
+
     foreach ($keys as $key) {
-      if ($check === md5($key)) {
+      if (hash_equals(md5($key), $check)) {
         return true;
       }
     }

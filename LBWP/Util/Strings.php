@@ -360,12 +360,21 @@ class Strings
   }
 
   /**
-   * URL validieren (http, https, ftp).
-   * @param string $url zu prüfende URL
-   * @return boolean True, wenn URL ok ist
+   * Validates a URL (http, https, ftp, mailto, tel, anchor or same-site relative path).
+   * Protocol-relative targets (//host, /\host) are rejected: browsers resolve them
+   * against the current scheme and they may point to any external host.
+   * @param string $url the url to check
+   * @return bool true if the url is a valid target
    */
   public static function checkURL($url)
   {
+    // Browsers strip tab/CR/LF from urls; normalize the same way so an obfuscated
+    // protocol-relative url cannot pass as a same-site relative path
+    $normalized = str_replace(["\t", "\r", "\n"], '', trim($url));
+    if (preg_match('#^[/\\\\]{2}#', $normalized)) {
+      return false;
+    }
+
     return (
       substr($url, 0, 7) == 'http://' ||
       substr($url, 0, 8) == 'https://' ||
@@ -853,26 +862,26 @@ class Strings
   }
 
   /**
-   * Gibt einen Zufalls String zurück
-   * @param int $nLength , Gewünschte länge
-   * @return string, Zufällige Zeichenkette
+   * Returns a random string based on a cryptographically secure source.
+   * @param int $nLength the desired length
+   * @return string the random string
    */
   public static function getRandom($nLength)
   {
     // Liste möglicher Zahlen
     $sChars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUFVXYZ23456789";
-    //Startwert für den Zufallsgenerator festlegen
+    $nMax = strlen($sChars) - 1;
     $sToken = '';
     for ($nChars = 0; $nChars < $nLength; $nChars++) {
-      $sToken .= $sChars[mt_rand(0, 55)];
+      $sToken .= $sChars[random_int(0, $nMax)];
     }
     return ($sToken);
   }
 
   /**
-   * @param $length int length of the password
-   * @param $excludeSpecialChars array|bool array to exclude special characters. If set to true then all special characters will be excluded
-   * @return string
+   * @param int $length length of the password
+   * @param array|bool $excludeSpecialChars array of characters to exclude, or true to exclude all special characters
+   * @return string the random password, generated with a cryptographically secure source
    */
   public static function getRandomPassword($length, $excludeSpecialChars = false)
   {
@@ -883,10 +892,13 @@ class Strings
       $chars = str_replace($excludeSpecialChars, '', $chars);
     }
 
-    $password = array_merge(str_split($chars), str_split($chars), str_split($chars));
-    shuffle($password);
+    $nMax = strlen($chars) - 1;
+    $password = '';
+    for ($i = 0; $i < $length; $i++) {
+      $password .= $chars[random_int(0, $nMax)];
+    }
 
-    return implode(array_slice($password, rand(0, count($password) - $length), $length));
+    return $password;
   }
 
   /**
@@ -1693,23 +1705,28 @@ class Strings
   }
 
   /**
-   * @param $url
-   * @param $data
-   * @param string $type
-   * @param bool $json
-   * @param bool $proxy
-   * @param string $baUser
-   * @param string $baPwd
-   * @return mixed
+   * Performs an outbound http(s) request via cURL.
+   * @param string $url the url to request
+   * @param mixed $data the request data
+   * @param string $type the http method
+   * @param bool $json send the data as json body
+   * @param bool $proxy route the request through the comotive proxy
+   * @param string $baUser basic auth user
+   * @param string $baPwd basic auth password
+   * @param bool $headers include the response headers in the result
+   * @return mixed the response body (or headers as json) or false on failure
    */
   public static function genericRequest($url, $data, $type = 'POST', $json = false, $proxy = false, $baUser = '', $baPwd = '', $headers = false)
   {
     // The URL is set, try to get the contents with curl so we get HTTP Status too
+    $cookieJar = tempnam(get_temp_dir(), 'lbwp');
     $options = array(
       CURLOPT_RETURNTRANSFER => true,
       CURLOPT_SSLVERSION => 6,
-      CURLOPT_SSL_VERIFYPEER => false, // do not verify ssl certificates (fails if they are self-signed)
-      CURLOPT_SSL_VERIFYHOST => false,
+      CURLOPT_SSL_VERIFYPEER => true,
+      CURLOPT_SSL_VERIFYHOST => 2,
+      CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+      CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
       CURLOPT_HEADER => $headers,
       CURLOPT_FOLLOWLOCATION => true,
       CURLOPT_ENCODING => '',
@@ -1718,7 +1735,7 @@ class Strings
       CURLOPT_CONNECTTIMEOUT => 30,
       CURLOPT_TIMEOUT => 30,
       CURLOPT_MAXREDIRS => 10,
-      CURLOPT_COOKIEJAR => 'tempCookie',
+      CURLOPT_COOKIEJAR => $cookieJar,
       CURLOPT_POSTFIELDS => $data,
       CURLOPT_CUSTOMREQUEST => $type,
       CURLOPT_HTTPHEADER => array(
@@ -1741,11 +1758,17 @@ class Strings
       $options[CURLOPT_HTTPHEADER] = array();
     }
 
-    // If required, go via the comotive proxy
+    // If required, go via the comotive proxy, the url is overridable via LBWP_SQUID_PROXY_URL
     if ($proxy) {
-      $options[CURLOPT_PROXY] = 'http://194.182.165.126';
-      $options[CURLOPT_PROXYPORT] = '3128';
-      $options[CURLOPT_PROXYUSERPWD] = LBWP_SQUID_PROXY_AUTH;
+      if (defined('LBWP_SQUID_PROXY_URL')) {
+        $options[CURLOPT_PROXY] = LBWP_SQUID_PROXY_URL;
+      } else {
+        $options[CURLOPT_PROXY] = 'http://194.182.165.126';
+        $options[CURLOPT_PROXYPORT] = '3128';
+      }
+      if (defined('LBWP_SQUID_PROXY_AUTH')) {
+        $options[CURLOPT_PROXYUSERPWD] = LBWP_SQUID_PROXY_AUTH;
+      }
     }
 
     // Authenticate with basic auth, if needed
@@ -1773,27 +1796,30 @@ class Strings
 
     curl_close($res);
 
+    if (is_string($cookieJar) && is_file($cookieJar)) {
+      unlink($cookieJar);
+    }
+
     return $result;
   }
 
   /**
-   * @param $url
-   * @param $data
-   * @param string $type
-   * @param bool $json
-   * @param bool $proxy
-   * @param string $baUser
-   * @param string $baPwd
-   * @return mixed
+   * Performs an outbound http(s) GET request and decodes the json response.
+   * @param string $url the url to request
+   * @param array $data the query parameters
+   * @return mixed the decoded json response or null on failure
    */
   public static function genericRequestGetJson($url, $data)
   {
     // The URL is set, try to get the contents with curl so we get HTTP Status too
+    $cookieJar = tempnam(get_temp_dir(), 'lbwp');
     $options = array(
       CURLOPT_RETURNTRANSFER => true,
       CURLOPT_SSLVERSION => 6,
-      CURLOPT_SSL_VERIFYPEER => false, // do not verify ssl certificates (fails if they are self-signed)
-      CURLOPT_SSL_VERIFYHOST => false,
+      CURLOPT_SSL_VERIFYPEER => true,
+      CURLOPT_SSL_VERIFYHOST => 2,
+      CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+      CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
       CURLOPT_FOLLOWLOCATION => true,
       CURLOPT_ENCODING => '',
       CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.31 (KHTML, like Gecko) Chrome/26.0.1410.43 Safari/537.31 Comotive-Fetch-1.0',
@@ -1801,7 +1827,7 @@ class Strings
       CURLOPT_CONNECTTIMEOUT => 30,
       CURLOPT_TIMEOUT => 30,
       CURLOPT_MAXREDIRS => 10,
-      CURLOPT_COOKIEJAR => 'tempCookie',
+      CURLOPT_COOKIEJAR => $cookieJar,
       CURLOPT_HTTPHEADER => array(
         'Content-Type: application/x-www-form-urlencoded'
       )
@@ -1811,6 +1837,10 @@ class Strings
     curl_setopt_array($res, $options);
     $result = curl_exec($res);
     curl_close($res);
+
+    if (is_string($cookieJar) && is_file($cookieJar)) {
+      unlink($cookieJar);
+    }
 
     return json_decode($result, true);
   }
@@ -1973,15 +2003,22 @@ class Strings
   }
 
   /**
-   * @param $string string the whole string
-   * @param $wrapThis string the word or string part to wrap
-   * @param $wrapStart string the opening of the wrap (e.g. an opening HTML tag)
-   * @param $wrapEnd string the closing of the wrao (e.g. an closing HTML tag)
-   * @return string returns the string with te wrapped part
+   * Highlights occurrences of $wrapThis inside $string by wrapping them with $wrapStart/$wrapEnd.
+   * @param string $string the whole string
+   * @param string $wrapThis the word or string part to wrap (treated as literal unless $literal is false)
+   * @param string $wrapStart the opening of the wrap (e.g. an opening HTML tag)
+   * @param string $wrapEnd the closing of the wrap (e.g. a closing HTML tag)
+   * @param bool $caseSensitive match case sensitively
+   * @param bool $strict wrap on word boundaries
+   * @param bool $literal treat $wrapThis as a plain string (regex metacharacters are quoted);
+   *   set to false only for trusted, developer-defined regex patterns
+   * @return string returns the string with the wrapped parts
    */
-  public static function wrap($string, $wrapThis, $wrapStart, $wrapEnd, $caseSensitive = false, $strict = false)
+  public static function wrap($string, $wrapThis, $wrapStart, $wrapEnd, $caseSensitive = false, $strict = false, $literal = true)
   {
-    $regexPattern = $strict ? '/(\b' . $wrapThis . '\b)/' : '/(' . $wrapThis . ')/';
+    // Quote user-supplied terms so they cannot inject regex syntax or cause ReDoS
+    $term = $literal ? preg_quote($wrapThis, '/') : $wrapThis;
+    $regexPattern = $strict ? '/(\b' . $term . '\b)/' : '/(' . $term . ')/';
     $regexPattern = $caseSensitive ? $regexPattern : $regexPattern .= 'i';
     $regex = preg_match_all($regexPattern, $string, $matches, PREG_OFFSET_CAPTURE);
 

@@ -139,7 +139,14 @@ class SocialViaN8n
    */
   public function sendSocialPost()
   {
-    list($postId, $channelId) = explode('-', $_GET['data']);
+    // Validate the cron payload, it comes from the request
+    $parts = isset($_GET['data']) ? explode('-', (string) $_GET['data'], 2) : array();
+    $postId = isset($parts[0]) ? intval($parts[0]) : 0;
+    $channelId = isset($parts[1]) ? sanitize_key($parts[1]) : '';
+    if ($postId <= 0 || !isset($this->channelMap[$channelId])) {
+      return;
+    }
+
     // Get the url and eventually add utm parameters
     $url = get_field('url', $postId);
     if (get_field('utm_parameters', $postId)) {
@@ -156,8 +163,6 @@ class SocialViaN8n
       'video_url' => wp_get_attachment_url(get_field('video-file-id', $postId)),
     );
 
-    var_dump($data, $this->config['n8nWebhookUrl']);
-
     $curl = curl_init();
     curl_setopt_array($curl, array(
       CURLOPT_URL => $this->config['n8nWebhookUrl'],
@@ -171,8 +176,7 @@ class SocialViaN8n
       CURLOPT_POSTFIELDS => $data,
     ));
 
-    $response = json_decode(curl_exec($curl), true);
-    var_dump($response);
+    json_decode(curl_exec($curl), true);
     curl_close($curl);
   }
 

@@ -148,9 +148,9 @@ class OfferRequest extends Component{
       $product = $item['data'];
 
       $html .= '<tr>
-        <td style="padding: 4px; border-bottom: 1px solid #006161;">' . $product->get_title() . '</td>
-        <td style="padding: 4px; border-bottom: 1px solid #006161;">' . $product->get_sku() . '</td>
-        <td style="padding: 4px; border-bottom: 1px solid #006161;">' . $item['quantity'] . '</td>
+        <td style="padding: 4px; border-bottom: 1px solid #006161;">' . esc_html($product->get_title()) . '</td>
+        <td style="padding: 4px; border-bottom: 1px solid #006161;">' . esc_html($product->get_sku()) . '</td>
+        <td style="padding: 4px; border-bottom: 1px solid #006161;">' . intval($item['quantity']) . '</td>
         <td style="padding: 4px; border-bottom: 1px solid #006161;">' . WC()->cart->get_product_price($product) . '</td>
       </tr>';
     }
@@ -178,7 +178,11 @@ class OfferRequest extends Component{
         continue;
       }
 
-      $content .= '<b>' . $item['item']->get('feldname') . ':</b> ' . $item['item']->getValue() . '<br>';
+      // Form values are user input, escape them for the HTML mail
+      $fieldLabel = $item['item']->get('feldname');
+      $fieldValue = $item['item']->getValue();
+      $content .= '<b>' . esc_html(is_scalar($fieldLabel) ? $fieldLabel : '') . ':</b> '
+        . esc_html(is_scalar($fieldValue) ? $fieldValue : '') . '<br>';
     }
 
     $content .= '<b>Warenkorb:</b> ' . $this->getCart($userId);

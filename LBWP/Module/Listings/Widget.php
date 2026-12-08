@@ -96,7 +96,7 @@ class Widget extends \WP_Widget
     echo '<p><select name="' . $this->get_field_name('listId') . '">';
     foreach ($lists as $list) {
       $selected = selected($listId, $list->ID, false);
-      echo '<option value="' . $list->ID . '"' . $selected . '>' . $list->post_title . '</option>';
+      echo '<option value="' . $list->ID . '"' . $selected . '>' . esc_html($list->post_title) . '</option>';
     }
     echo '</select></p>';
     ?>

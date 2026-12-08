@@ -16,6 +16,10 @@ use LBWP\Util\WordPress;
 class FormEditor extends Base
 {
   /**
+   * @var string nonce action for the ajax handlers of the form editor
+   */
+  const AJAX_NONCE = 'lbwp_form_editor';
+  /**
    * @var string template for inline frames (form / action editor)
    */
   protected $inlineTemplate = '
@@ -125,6 +129,8 @@ class FormEditor extends Base
     echo '
       <script type="text/javascript">
         if (typeof(LbwpFormEditor) == "undefined") { var LbwpFormEditor = {}; }
+        // Nonce for the ajax handlers of this editor
+        LbwpFormEditor.Nonce = "' . wp_create_nonce(self::AJAX_NONCE) . '";
         // Add text resources
         LbwpFormEditor.Text = {
           saveButton : "' . esc_js(__('Formular Speichern', 'lbwp')) . '",
@@ -189,6 +195,7 @@ class FormEditor extends Base
     if (!current_user_can('edit_posts')) {
       exit;
     }
+    check_ajax_referer(self::AJAX_NONCE, 'nonce');
 
     $handler = $this->core->getFormHandler();
     $shortcode = $handler->convertFormJsonToShortcode(trim($_REQUEST['formJson']));

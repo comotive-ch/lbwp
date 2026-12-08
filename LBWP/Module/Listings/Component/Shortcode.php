@@ -111,9 +111,11 @@ class Shortcode extends Base
     $template = $this->core->getConfigurator()->getTemplate($templateId);
     $hasPath = (strlen($template['path']) > 0 && is_readable($template['path']));
     // Replace the optional additional classes parameter
+    $additionalClass = (string) get_post_meta($list->ID, 'additional-class', true);
+    $additionalClasses = implode(' ', array_filter(array_map('sanitize_html_class', preg_split('/\s+/', $additionalClass))));
     $template['container'] = str_replace(
       '{additional-class}',
-      get_post_meta($list->ID, 'additional-class', true),
+      $additionalClasses,
       $template['container']
     );
     // Split into start and end part
@@ -159,9 +161,9 @@ class Shortcode extends Base
     $html = $template['html'];
 
     // Replace basics
-    $html = str_replace('{post_title}', $item->post_title, $html);
-    $html = str_replace('{post_content}', $item->post_content, $html);
-    $html = str_replace('{id}', $item->guid, $html);
+    $html = str_replace('{post_title}', esc_html($item->post_title), $html);
+    $html = str_replace('{post_content}', wp_kses_post($item->post_content), $html);
+    $html = str_replace('{id}', esc_url($item->guid), $html);
 
     // Actually get meta data from database
     $sql = 'SELECT meta_key, meta_value FROM {sql:postMeta} WHERE post_id = {itemId}';
@@ -172,7 +174,7 @@ class Shortcode extends Base
 
     // Blindly try to replace all registered fields by key
     foreach ($fields as $field) {
-      $html = str_replace('{' . $field->meta_key . '}', $field->meta_value, $html);
+      $html = str_replace('{' . $field->meta_key . '}', wp_kses_post($field->meta_value), $html);
     }
 
     // Print the html block

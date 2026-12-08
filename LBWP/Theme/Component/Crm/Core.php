@@ -715,6 +715,10 @@ class Core extends Component
   protected function setEditedUserId()
   {
     $this->editedUserId = intval($_REQUEST['user_id']);
+    // Never read or edit another user's CRM data unless the current user may edit them
+    if ($this->editedUserId > 0 && !current_user_can('edit_user', $this->editedUserId)) {
+      $this->editedUserId = 0;
+    }
     if ($this->editedUserId == 0) {
       $this->editedUserId = intval(get_current_user_id());
     }
@@ -1242,7 +1246,7 @@ class Core extends Component
         $html .= '<input type="text" ' . $attr . ' data-max-days="' . $field['max-future-days'] . '" value="' . esc_attr($value) . '" />';
         break;
       case 'textarea':
-        $html .= '<textarea ' . $attr . '>' . $value . '</textarea>';
+        $html .= '<textarea ' . $attr . '>' . esc_textarea($value) . '</textarea>';
         break;
       case 'checkbox':
         $checked = checked($value, 1, false);
@@ -1293,7 +1297,7 @@ class Core extends Component
           }
           $html .= '
             <p>
-              <span>' . sprintf(__('Datei &laquo;%s&raquo; herunterladen.', 'lbwp'), '<a href="' . $url . '" target="_blank">' . File::getFileOnly($value) . '</a>') . '</span>
+              <span>' . sprintf(__('Datei &laquo;%s&raquo; herunterladen.', 'lbwp'), '<a href="' . esc_url($url) . '" target="_blank">' . esc_html(File::getFileOnly($value)) . '</a>') . '</span>
               <input type="hidden" name="crmcf-' . $field['id'] . '-remove" value="0" ' . $attr . ' />
               ' . $deleteIcon . '
             </p>
@@ -1305,7 +1309,7 @@ class Core extends Component
         // Special output for history (read only in any case)
         if ($asHistory) {
           if (strlen($value) > 0) {
-            $html = '<a href="/wp-file-proxy.php?type=inline&key=' . $value . '" target="_blank">' . File::getFileOnly($value) . '</a>';
+            $html = '<a href="/wp-file-proxy.php?type=inline&key=' . esc_attr($value) . '" target="_blank">' . esc_html(File::getFileOnly($value)) . '</a>';
           } else {
             $html = '<p>' . __('Keine Datei hochgeladen.', 'lbwp') . '</p>';
           }
@@ -1542,39 +1546,59 @@ class Core extends Component
    */
   protected function saveUserLogins()
   {
+    // Sub accounts may only be managed by members allowed to do so
+    if (!$this->canManageSubAccounts()) {
+      return;
+    }
+
     // Get the config to do everything correctly
     $db = WordPress::getDb();
     $subconfig = $this->getSubAccountConfig();
 
     // Check for a new user to be added
     if (isset($_POST['subaccount']) && ArrayManipulation::valuesNonEmptyStrings($_POST['subaccount'])) {
-      // Create the new user and get his ID
-      $id = wp_insert_user(array(
-        'role' => $subconfig['role'],
-        'user_pass' => $_POST['subaccount']['password'],
-        'user_login' => $_POST['subaccount']['email'],
-        'user_email' => $_POST['subaccount']['email'],
-        'first_name' => $_POST['subaccount']['firstname'],
-        'last_name' => $_POST['subaccount']['lastname']
-      ));
+      $email = sanitize_email($_POST['subaccount']['email']);
+      if (is_email($email)) {
+        // Create the new user and get his ID
+        $id = wp_insert_user(array(
+          'role' => $subconfig['role'],
+          'user_pass' => $_POST['subaccount']['password'],
+          'user_login' => $email,
+          'user_email' => $email,
+          'first_name' => sanitize_text_field($_POST['subaccount']['firstname']),
+          'last_name' => sanitize_text_field($_POST['subaccount']['lastname'])
+        ));
 
-      // Associate the actual main user
-      if (intval($id) > 0) {
-        update_user_meta($id, 'crm-main-account-id', $this->editedUser->ID);
+        // Associate the actual main user
+        if (intval($id) > 0) {
+          update_user_meta($id, 'crm-main-account-id', $this->editedUser->ID);
+        }
       }
     }
 
     // Delete or edit users
     if (isset($_POST['subaccs']) && is_array($_POST['subaccs'])) {
-      foreach ($_POST['subaccs'] as $userId => $subaccount) {
+      foreach ($_POST['subaccs'] as $rawUserId => $subaccount) {
+        $userId = intval($rawUserId);
+        // Only allow managing users that belong to the edited main account
+        if (intval(get_user_meta($userId, 'crm-main-account-id', true)) !== $this->editedUser->ID) {
+          continue;
+        }
+
         if ($subaccount['delete'] == 0) {
-          $displayName = $subaccount['firstname'] . ' ' . $subaccount['lastname'];
+          $email = sanitize_email($subaccount['email']);
+          if (!is_email($email)) {
+            continue;
+          }
+          $firstName = sanitize_text_field($subaccount['firstname']);
+          $lastName = sanitize_text_field($subaccount['lastname']);
+          $displayName = $firstName . ' ' . $lastName;
           // Edit the account manually in DB to prevent endless looping
           $db->update(
             $db->users,
             array(
-              'user_login' => $subaccount['email'],
-              'user_email' => $subaccount['email'],
+              'user_login' => $email,
+              'user_email' => $email,
               'display_name' => $displayName
             ),
             array(
@@ -1583,13 +1607,14 @@ class Core extends Component
           );
 
           // Set basic meta
-          update_user_meta($userId, 'first_name', $subaccount['firstname']);
-          update_user_meta($userId, 'last_name', $subaccount['lastname']);
+          update_user_meta($userId, 'first_name', $firstName);
+          update_user_meta($userId, 'last_name', $lastName);
           update_user_meta($userId, 'display_name', $displayName);
 
-          // Set or override capabilities meta
+          // Set or override capabilities meta, restricted to the configured ones
           if (isset($subaccount['capabilities']) && is_array($subaccount['capabilities'])) {
-            update_user_meta($userId, 'crm-capabilities', $subaccount['capabilities']);
+            $allowedCapabilities = array_keys($subconfig['capabilities']);
+            update_user_meta($userId, 'crm-capabilities', array_values(array_intersect($subaccount['capabilities'], $allowedCapabilities)));
           }
 
           // Change the password if requested
@@ -1823,7 +1848,7 @@ class Core extends Component
       if (count($items) > 0) {
         // Print the member name
         $name = get_user_meta($id, $company, true);
-        $html .= '<h4>' . sprintf(__('Änderungen bei %s', 'lbwp'), $name) . '</h4>';
+        $html .= '<h4>' . sprintf(__('Änderungen bei %s', 'lbwp'), esc_html($name)) . '</h4>';
         $html .= '
           <table style="width:100%;" width="100%">
             <tr>
@@ -1838,11 +1863,11 @@ class Core extends Component
         foreach ($items as $change) {
           $html .= '
             <tr>
-              <td style="border-bottom:1px solid #999">' . $change['time'] . '</td>
-              <td style="border-bottom:1px solid #999">' . $change['category'] . ' > ' . $change['field'] . '</td>
-              <td style="border-bottom:1px solid #999">' . $change['before'] . '</td>
-              <td style="border-bottom:1px solid #999">' . $change['after'] . '</td>
-              <td style="border-bottom:1px solid #999">' . $change['author'] . '</td>
+              <td style="border-bottom:1px solid #999">' . esc_html($change['time']) . '</td>
+              <td style="border-bottom:1px solid #999">' . esc_html($change['category']) . ' &gt; ' . esc_html($change['field']) . '</td>
+              <td style="border-bottom:1px solid #999">' . esc_html($change['before']) . '</td>
+              <td style="border-bottom:1px solid #999">' . esc_html($change['after']) . '</td>
+              <td style="border-bottom:1px solid #999">' . esc_html($change['author']) . '</td>
             </tr>
           ';
         }
@@ -2334,7 +2359,7 @@ class Core extends Component
   public function invokeFooterScripts()
   {
     if (isset($_SESSION['crmEvalLastError'])) {
-      echo '<div id="message" class="error notice is-dismissible"><p>Beim Ausführen des Suchsyntax Code ist ein Fehler aufgetreten: ' . $_SESSION['crmEvalLastError'] . '</p></div>';
+      echo '<div id="message" class="error notice is-dismissible"><p>Beim Ausführen des Suchsyntax Code ist ein Fehler aufgetreten: ' . esc_html($_SESSION['crmEvalLastError']) . '</p></div>';
       unset($_SESSION['crmEvalLastError']);
     }
   }
@@ -2541,7 +2566,8 @@ class Core extends Component
   {
     // Check for a custom field
     if (Strings::startsWith($field, 'crmcf-')) {
-      $value = get_user_meta($userId, $field, true);
+      $rawValue = get_user_meta($userId, $field, true);
+      $value = is_scalar($rawValue) ? esc_html((string) $rawValue) : $rawValue;
     }
 
     // If it is the status
@@ -2557,9 +2583,10 @@ class Core extends Component
     // Show an assignment to the main user
     if ($field == 'assignment') {
       $parentId = get_user_meta($userId, 'crm-main-account-id', true);
-      if ($parentId > 0) {
-        $url = '/wp-admin/user-edit.php?user_id=' . $parentId;
-        $value = '<a href="' . $url . '">' . get_user_by('id', $parentId)->display_name . '</a>';
+      $parentUser = $parentId > 0 ? get_user_by('id', $parentId) : false;
+      if ($parentUser) {
+        $url = '/wp-admin/user-edit.php?user_id=' . intval($parentId);
+        $value = '<a href="' . esc_url($url) . '">' . esc_html($parentUser->display_name) . '</a>';
       }
     }
 
@@ -2940,17 +2967,12 @@ class Core extends Component
           if (!in_array($id, $usedKeys)) {
             continue;
           }
-          
-          if (
-            stristr($if, $id.'==') !== false ||
-            stristr($if, $id.'>') !== false ||
-            stristr($if, $id.'<') !== false
-          ) {
-            $value = str_replace("'", "\'", $value);
-            $if = str_replace($id, "'$value'", $if);
-          } else {
-            $if = str_replace($id, "'$value'", $if);
-          }
+
+          // Escape backslashes and quotes so the value can never break out of the
+          // single quoted string literal it is interpolated into. Without this, a
+          // crafted contact field value would allow arbitrary code execution.
+          $escaped = str_replace(['\\', "'"], ['\\\\', "\\'"], (string)$value);
+          $if = str_replace($id, "'$escaped'", $if);
         }
         $code .= 'if (!(' . $if . ')) unset($data['.$key.']);' . PHP_EOL;
       }
@@ -3032,9 +3054,10 @@ class Core extends Component
       $matches = 0;
       foreach ($contact as $field => $value) {
         if (isset($keyMap[$field])) {
-          // Create evaluable code to do the match
-          $test = false;
-          eval('$test = "' . strtolower($value) . '" ' . $keyMap[$field][0] . ' "' . $keyMap[$field][1] . '";');
+          // Compare directly, never eval user controlled values
+          $actual = strtolower((string)$value);
+          $expected = $keyMap[$field][1];
+          $test = $keyMap[$field][0] === '!=' ? $actual != $expected : $actual == $expected;
           if ($test) ++$matches;
         }
       }
@@ -3867,7 +3890,7 @@ class Core extends Component
     // Get the PDF stream from doc raptor
     $filename = Strings::forceSlugString($filename) . '.pdf';
     $config = \DocRaptor\Configuration::getDefaultConfiguration();
-    $config->setUsername('H3CM2Yff0XwryukWJdB');
+    $config->setUsername(defined('DOCRAPTOR_API_KEY') ? DOCRAPTOR_API_KEY : 'H3CM2Yff0XwryukWJdB');
     $docraptor = new \DocRaptor\DocApi();
     $document = new \DocRaptor\Doc();
 
@@ -4850,8 +4873,9 @@ class Core extends Component
         <br>
         <hr>
         <form method="POST">
-          <input type="hidden" value="' . $_GET['post'] . '" name="postId" />
-          <input type="hidden" value="' . get_the_title($_GET['post']) . '" name="postTitle" />
+          ' . wp_nonce_field('lbwp_crm_export_chart_data', '_wpnonce', false, false) . '
+          <input type="hidden" value="' . esc_attr($post->ID) . '" name="postId" />
+          <input type="hidden" value="' . esc_attr(get_the_title($post->ID)) . '" name="postTitle" />
           <input type="submit" class="button button-primary" name="exportData" value="Datensätze exportieren">
         </form>
         <script>
@@ -5028,14 +5052,23 @@ class Core extends Component
    * @return void
    */
   private function exportChartData(){
-    $data = get_post_meta($_POST['postId'], self::LIST_HISTORY_META, true);
+    if (!wp_verify_nonce($_POST['_wpnonce'] ?? '', 'lbwp_crm_export_chart_data')) {
+      wp_die('', 403);
+    }
+
+    $postId = intval($_POST['postId'] ?? 0);
+    if (!current_user_can('edit_post', $postId) || get_post_type($postId) !== LocalMailService::LIST_TYPE_NAME) {
+      wp_die('', 403);
+    }
+
+    $data = get_post_meta($postId, self::LIST_HISTORY_META, true);
     if(is_array($data)){
       $csvData = array();
       foreach($data as $date => $value){
         $csvData []= [strval(date('d.m.Y', $date)), $value];
       }
 
-      Csv::downloadFile($csvData, $_POST['postTitle']);
+      Csv::downloadFile($csvData, sanitize_text_field($_POST['postTitle'] ?? ''));
     }
     exit;
   }

@@ -170,7 +170,7 @@ class PagedNavigation
 
         // If there is no previous link, set current link if forced
         if ($this->settings['always_show_prev_next'] && strlen($code) == 0) {
-          $code = '<a href="' . $_SERVER['REQUEST_URI'] . '">' . $this->settings['prev_page_html'] . '</a>';
+          $code = '<a href="' . esc_url($_SERVER['REQUEST_URI']) . '">' . $this->settings['prev_page_html'] . '</a>';
         }
 
         if (strlen($code) > 0) {
@@ -206,7 +206,7 @@ class PagedNavigation
 
         // If there is no previous link, set current link if forced
         if ($this->settings['always_show_prev_next'] && strlen($code) == 0) {
-          $code = '<a href="' . $_SERVER['REQUEST_URI'] . '">' . $this->settings['prev_page_html'] . '</a>';
+          $code = '<a href="' . esc_url($_SERVER['REQUEST_URI']) . '">' . $this->settings['prev_page_html'] . '</a>';
         }
 
         if (strlen($code) > 0) {
@@ -237,7 +237,7 @@ class PagedNavigation
 
         // If there is no previous link, set current link if forced
         if ($this->settings['always_show_prev_next'] && strlen($code) == 0) {
-          $code = '<a href="' . $_SERVER['REQUEST_URI'] . '">' . $this->settings['next_page_html'] . '</a>';
+          $code = '<a href="' . esc_url($_SERVER['REQUEST_URI']) . '">' . $this->settings['next_page_html'] . '</a>';
         }
 
         if (strlen($code) > 0) {
@@ -269,7 +269,7 @@ class PagedNavigation
 
         // If there is no previous link, set current link if forced
         if ($this->settings['always_show_prev_next'] && strlen($code) == 0) {
-          $code = '<a href="' . $_SERVER['REQUEST_URI'] . '">' . $this->settings['next_page_html'] . '</a>';
+          $code = '<a href="' . esc_url($_SERVER['REQUEST_URI']) . '">' . $this->settings['next_page_html'] . '</a>';
         }
 
         if (strlen($code) > 0) {

@@ -32,6 +32,20 @@ class Base extends ACFBase
 
   /** REST namespace for the external booking draft API */
   const string API_NAMESPACE = 'lbwp-inventory/v1';
+  /** Nonce action shared by all manual inventory GET actions */
+  const string INVENTORY_ACTION_NONCE = 'lbwp_inventory_action';
+
+  /**
+   * Verifies that the current request is authorized and carries a valid nonce
+   * for one of the manual inventory actions (booking, status changes)
+   * @return bool true if the action may run
+   */
+  protected function isValidInventoryAction(): bool
+  {
+    return current_user_can('manage_woocommerce')
+      && isset($_GET['_wpnonce'])
+      && wp_verify_nonce($_GET['_wpnonce'], self::INVENTORY_ACTION_NONCE) !== false;
+  }
 
   /**
    * Initialize the backend component, which is nice
@@ -308,6 +322,10 @@ class Base extends ACFBase
   {
     $orderId = isset($_GET['id']) ? intval($_GET['id']) : intval($_GET['post']);
     if ($orderId > 0 && isset($_GET['change-status']) && $_GET['action'] == 'edit') {
+      if (!$this->isValidInventoryAction()) {
+        return;
+      }
+
       $order = wc_get_order(intval($orderId));
       $status = Strings::forceSlugString($_GET['change-status']);
       // Change status but prevent emails being triggered
@@ -694,8 +712,8 @@ class Base extends ACFBase
       }
       $html .= '
         <tr class="' . implode(' ', array_unique($rowClasses)) . '">
-          <td>' . $position->post_title . '</td>
-          <td>' . $providerName . '</td>
+          <td>' . esc_html($position->post_title) . '</td>
+          <td>' . esc_html($providerName) . '</td>
           <td><strong>' . $countTotal . '</strong></td>
           <td>' . $countWarning . '</td>
           <td>' . $countAlert . '</td>
@@ -738,7 +756,7 @@ class Base extends ACFBase
 
     // Add more options for provides
     foreach ($providers as $slug => $name) {
-      $options[] = '<a href="#" class="inventory-show" data-show="row-' . $slug . '">' . $name . '</a>';
+      $options[] = '<a href="#" class="inventory-show" data-show="row-' . esc_attr($slug) . '">' . esc_html($name) . '</a>';
     }
 
     $html .= '</table>';
@@ -773,11 +791,16 @@ class Base extends ACFBase
   protected function eventuallyDoManualOrderBooking()
   {
     $orderId = isset($_GET['id']) ? intval($_GET['id']) : intval($_GET['post']);
-    if (isset($_GET['inventory']) && $_GET['inventory'] == 'do-order-booking' && $orderId > 0) {
-      $this->doOrderBooking(wc_get_order($orderId), current_time('timestamp'), true, isset($_GET['force-booking']));
-    }
-    if (isset($_GET['inventory']) && $_GET['inventory'] == 'do-order-unbooking' && $orderId > 0) {
-      $this->doOrderUnBooking(wc_get_order($orderId), current_time('timestamp'));
+    if (isset($_GET['inventory']) && ($_GET['inventory'] == 'do-order-booking' || $_GET['inventory'] == 'do-order-unbooking') && $orderId > 0) {
+      if (!$this->isValidInventoryAction()) {
+        return;
+      }
+
+      if ($_GET['inventory'] == 'do-order-booking') {
+        $this->doOrderBooking(wc_get_order($orderId), current_time('timestamp'), true, isset($_GET['force-booking']));
+      } else {
+        $this->doOrderUnBooking(wc_get_order($orderId), current_time('timestamp'));
+      }
     }
   }
 
@@ -788,6 +811,10 @@ class Base extends ACFBase
   {
     $orderId = isset($_GET['id']) ? intval($_GET['id']) : intval($_GET['post']);
     if (isset($_GET['inventory']) && $_GET['inventory'] == 'do-order-physical-booking' && $orderId > 0) {
+      if (!$this->isValidInventoryAction()) {
+        return;
+      }
+
       $this->doPhysicalOrderBooking($orderId, true, isset($_GET['force-booking']));
     }
   }
@@ -808,6 +835,10 @@ class Base extends ACFBase
     }
 
     if (strlen($type) > 0) {
+      if (!$this->isValidInventoryAction()) {
+        return;
+      }
+
       $postId = intval($_GET['post']);
       if ($type == 'physical') {
         $this->runManualPhysicalBooking($postId);
@@ -893,23 +924,23 @@ class Base extends ACFBase
     if ($order->get_meta('inventory-did-bookings') == 1) {
       $html .= '
         Inventar für diesen Auftrag wurde bereits buchhalterisch ausgebucht.
-        <a href="' . $orderUrl . '&inventory=do-order-booking&force-booking" class="confirm">Trotzdem ausbuchen</a> oder
-        <a href="' . $orderUrl . '&inventory=do-order-unbooking" class="confirm">rückgängig machen</a>.
+        <a href="' . wp_nonce_url($orderUrl . '&inventory=do-order-booking&force-booking', self::INVENTORY_ACTION_NONCE) . '" class="confirm">Trotzdem ausbuchen</a> oder
+        <a href="' . wp_nonce_url($orderUrl . '&inventory=do-order-unbooking', self::INVENTORY_ACTION_NONCE) . '" class="confirm">rückgängig machen</a>.
       ';
     } else {
       $html .= '
-        Der Auftrag wurde noch nicht buchhalterisch ausgebucht. <a href="' . $orderUrl . '&inventory=do-order-booking" class="confirm">Jetzt ausbuchen</a>.
+        Der Auftrag wurde noch nicht buchhalterisch ausgebucht. <a href="' . wp_nonce_url($orderUrl . '&inventory=do-order-booking', self::INVENTORY_ACTION_NONCE) . '" class="confirm">Jetzt ausbuchen</a>.
       ';
     }
 
     if ($order->get_meta('inventory-did-physical-bookings') == 1) {
       $html .= '
         <br><br>Inventar für diesen Auftrag wurde bereits physisch ausgebucht.
-        <a href="' . $orderUrl . '&inventory=do-order-physical-booking&force-booking" class="confirm">Trotzdem ausbuchen</a>
+        <a href="' . wp_nonce_url($orderUrl . '&inventory=do-order-physical-booking&force-booking', self::INVENTORY_ACTION_NONCE) . '" class="confirm">Trotzdem ausbuchen</a>
       ';
     } else {
       $html .= '
-        <br><br>Der Auftrag wurde noch nicht physisch ausgebucht. <a href="' . $orderUrl . '&inventory=do-order-physical-booking" class="confirm">Jetzt ausbuchen</a>.
+        <br><br>Der Auftrag wurde noch nicht physisch ausgebucht. <a href="' . wp_nonce_url($orderUrl . '&inventory=do-order-physical-booking', self::INVENTORY_ACTION_NONCE) . '" class="confirm">Jetzt ausbuchen</a>.
       ';
     }
 
@@ -923,8 +954,8 @@ class Base extends ACFBase
 
     $html .= '
       <h4>Status ändern</h4>
-      - <a href="' . $orderUrl . '&change-status=on-hold" class="confirm">In Wartestellung</a><br>
-      - <a href="' . $orderUrl . '&change-status=processing" class="confirm">In Bearbeitung</a>
+      - <a href="' . wp_nonce_url($orderUrl . '&change-status=on-hold', self::INVENTORY_ACTION_NONCE) . '" class="confirm">In Wartestellung</a><br>
+      - <a href="' . wp_nonce_url($orderUrl . '&change-status=processing', self::INVENTORY_ACTION_NONCE) . '" class="confirm">In Bearbeitung</a>
     ';
 
     echo $html;
@@ -935,10 +966,11 @@ class Base extends ACFBase
    */
   protected function showManualBookingText()
   {
+    $postUrl = '/wp-admin/post.php?post=' . intval($_GET['post']) . '&action=edit';
     return '
       <p>Buchung erfassen und oben zwischenspeichern. Sobald fertig, kann die Buchung hier ausgelöst werden.</p>
-      - <a href="/wp-admin/post.php?post=' . $_GET['post'] . '&action=edit&inventory=do-manual-booking">Buchhalterisch buchen</a><br>
-      - <a href="/wp-admin/post.php?post=' . $_GET['post'] . '&action=edit&inventory=do-manual-physical-booking">Physisch buchen</a><br>
+      - <a href="' . wp_nonce_url($postUrl . '&inventory=do-manual-booking', self::INVENTORY_ACTION_NONCE) . '">Buchhalterisch buchen</a><br>
+      - <a href="' . wp_nonce_url($postUrl . '&inventory=do-manual-physical-booking', self::INVENTORY_ACTION_NONCE) . '">Physisch buchen</a><br>
     ';
   }
 
@@ -1095,34 +1127,39 @@ class Base extends ACFBase
     </form>';
 
     if (intval($_GET['orderNr']) !== 0) {
-      $order = wc_get_order($_GET['orderNr']);
-      $signature = $order->get_meta('completion-signature');
+      $order = wc_get_order(intval($_GET['orderNr']));
 
-      if ($order === false) {
-        $formMessage = '<p class="order-completion__message error">Die Bestellung mit der Nummer ' . $_GET['orderNr'] . ' konnte nicht gefunden werden.</p>';
+      if (!($order instanceof \WC_Order)) {
+        $formMessage = '<p class="order-completion__message error">Die Bestellung mit der Nummer ' . esc_html($_GET['orderNr']) . ' konnte nicht gefunden werden.</p>';
       } else {
+        $signature = $order->get_meta('completion-signature');
         $data = $order->get_data();
         $form = '<div class="order-completion__data">
           <p><strong>Besteller</strong><br>' .
-          $data['billing']['first_name'] . ' ' . $data['billing']['last_name'] . '<br>' .
-          $data['billing']['address_1'] . '<br>' .
-          $data['billing']['postcode'] . ' ' . $data['billing']['city'] .
+          esc_html($data['billing']['first_name']) . ' ' . esc_html($data['billing']['last_name']) . '<br>' .
+          esc_html($data['billing']['address_1']) . '<br>' .
+          esc_html($data['billing']['postcode']) . ' ' . esc_html($data['billing']['city']) .
           '</p>
-          <p><strong>Status: </strong>' . wc_get_order_status_name($order->get_status()) . '</p>
+          <p><strong>Status: </strong>' . esc_html(wc_get_order_status_name($order->get_status())) . '</p>
           <strong>Produkte</strong>';
 
         foreach ($order->get_items() as $item) {
           $item = $item->get_data();
 
-          $form .= '<div class="order-completion__item">' . $item['quantity'] . 'x ' . $item['name'] . '</div>';
+          $form .= '<div class="order-completion__item">' . esc_html($item['quantity']) . 'x ' . esc_html($item['name']) . '</div>';
         }
 
         if ($signature !== '') {
+          $signatureSrc = $this->getSafeImageSrc($signature);
           $form .= '<div class="order-completion__signature">
-            <strong>Unterschrift</strong>
+            <strong>Unterschrift</strong>';
+
+          if ($signatureSrc !== '') {
+            $form .= '
             <div class="order-completion__signature--image">
-              <img src="' . $signature . '">
+              <img src="' . $signatureSrc . '">
             </div>';
+          }
 
           if ($order->get_meta('absence-delivery') == 1) {
             $form .= '<p>Unterschrift erfolgte in Abwesenheit des Kunden durch Lieferfahrer</p>';
@@ -1130,14 +1167,16 @@ class Base extends ACFBase
 
           $form .= '</div>';
 
-          if ($order->get_meta('absence-image') !== '') {
+          $absenceImage = $this->getSafeImageSrc($order->get_meta('absence-image'));
+          if ($absenceImage !== '') {
             $form .= '<div class="order-completion__absence-image">
-              <img src="' . $order->get_meta('absence-image') . '">
+              <img src="' . $absenceImage . '">
             </div>';
           }
-          if ($order->get_meta('absence-image-2') !== '') {
+          $absenceImage2 = $this->getSafeImageSrc($order->get_meta('absence-image-2'));
+          if ($absenceImage2 !== '') {
             $form .= '<div class="order-completion__absence-image">
-              <img src="' . $order->get_meta('absence-image-2') . '">
+              <img src="' . $absenceImage2 . '">
             </div>';
           }
 
@@ -1155,6 +1194,7 @@ class Base extends ACFBase
           </div>';
 
           $form .= '<form method="POST" class="signature-form" action="?orderCompleted">
+            ' . wp_nonce_field('lbwp_order_completion_' . $order->get_id(), '_wpnonce', true, false) . '
             <div class="signature-form__field">
               <label class="checkbox">
                 <input type="checkbox" name="absence-delivery">
@@ -1164,7 +1204,7 @@ class Base extends ACFBase
             <input type="hidden" name="absence-image">   
             <input type="hidden" name="absence-image-2">   
             <input type="hidden" name="signature" value="">
-            <input type="hidden" name="orderId" value="' . $_GET['orderNr'] . '">
+            <input type="hidden" name="orderId" value="' . esc_attr($order->get_id()) . '">
             <button class="btn btn-primary">Bestellung abschliessen</button>
           </form>';
         }
@@ -1185,24 +1225,66 @@ class Base extends ACFBase
   }
 
   /**
+   * Checks whether a value is a base64 image data url as produced by canvas signatures
+   * @param mixed $value the value to check
+   * @return bool true if the value is a safe image data url
+   */
+  protected function isImageDataUrl($value): bool
+  {
+    return is_string($value) && preg_match('#^data:image/(png|jpeg|jpg);base64,[A-Za-z0-9+/=]+$#', $value) === 1;
+  }
+
+  /**
+   * Return a safe src value for a stored signature or absence image, legacy values
+   * that are not data urls go through esc_url
+   * @param mixed $value the stored meta value
+   * @return string the safe url, empty string if the value cannot be rendered
+   */
+  protected function getSafeImageSrc($value): string
+  {
+    if (!is_string($value) || $value === '') {
+      return '';
+    }
+
+    if ($this->isImageDataUrl($value)) {
+      return $value;
+    }
+
+    return esc_url($value);
+  }
+
+  /**
    * @return bool
    */
   public function handleCompletionPost()
   {
     $orderId = intval($_POST['orderId']);
     if (isset($_POST['signature']) && $orderId > 0) {
+      // Verify the per-order nonce rendered with the signature form
+      if (!isset($_POST['_wpnonce']) || wp_verify_nonce($_POST['_wpnonce'], 'lbwp_order_completion_' . $orderId) === false) {
+        return false;
+      }
+
+      // Only accept canvas signature data urls, to prevent script injection via meta
+      if (!$this->isImageDataUrl($_POST['signature'])) {
+        return false;
+      }
+
       // Save the signature, book out physically and close the order
       $order = wc_get_order($orderId);
+      if (!($order instanceof \WC_Order)) {
+        return false;
+      }
       if ($order->get_meta('order-delivery-completed') == 1) {
         return false;
       }
 
       $order->update_meta_data('completion-signature', $_POST['signature']);
       $order->update_meta_data('absence-delivery', (isset($_POST['absence-delivery']) && $_POST['absence-delivery'] === 'on' ? 1 : 0));
-      if (isset($_POST['absence-image'])) {
+      if (isset($_POST['absence-image']) && $this->isImageDataUrl($_POST['absence-image'])) {
         $order->update_meta_data('absence-image', $_POST['absence-image']);
       }
-      if (isset($_POST['absence-image-2'])) {
+      if (isset($_POST['absence-image-2']) && $this->isImageDataUrl($_POST['absence-image-2'])) {
         $order->update_meta_data('absence-image-2', $_POST['absence-image-2']);
       }
 

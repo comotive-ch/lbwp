@@ -227,6 +227,11 @@ class S3Upload extends \LBWP\Module\Base
    */
   public function importFileFromUri($url, $filename = '')
   {
+    // Only allow http(s) urls, to prevent SSRF via schemes like file://
+    $scheme = strtolower((string)parse_url($url, PHP_URL_SCHEME));
+    if (!in_array($scheme, ['http', 'https'], true)) {
+      return '';
+    }
     // Get the filename from url, if not given
     if (strlen($filename) == 0) {
       $filename = File::getFileOnly($url);
@@ -254,7 +259,13 @@ class S3Upload extends \LBWP\Module\Base
    */
   public function filterAttachmentMetadata($metadata)
   {
-    $folder = substr($metadata['file'], 0, strpos($metadata['file'], '/'));
+    // Without a file (image not readable) the folder would be empty and the whole asset upload folder deleted
+    $file = is_array($metadata) ? (string) ($metadata['file'] ?? '') : '';
+    if (!str_contains($file, '/')) {
+      return $metadata;
+    }
+
+    $folder = substr($file, 0, strpos($file, '/'));
     $path = WP_CONTENT_DIR . '/uploads/' . ASSET_KEY . '/' . $folder;
     File::deleteFolder($path);
     clearstatcache(true, $path);

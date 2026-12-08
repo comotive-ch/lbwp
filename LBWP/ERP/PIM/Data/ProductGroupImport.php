@@ -28,6 +28,23 @@ class ProductGroupImport
   const string MODE_REPLACE = 'replace';
   const string MODE_ADD = 'add';
   const string MODE_DELETE = 'delete';
+  const string NONCE_ACTION = 'lbwp_product_group_import';
+  /**
+   * Extensions accepted for import files
+   * @var string[]
+   */
+  const array ALLOWED_EXTENSIONS = ['csv', 'xlsx'];
+
+  /**
+   * Verify the nonce and capability for an import upload submission
+   * @return bool true if the submission may run
+   */
+  protected function isValidImportSubmission(): bool
+  {
+    return current_user_can('edit_pages')
+      && isset($_POST['_wpnonce'])
+      && wp_verify_nonce($_POST['_wpnonce'], self::NONCE_ACTION) !== false;
+  }
 
   /**
    * Handle category tree file upload and run synchronous import.
@@ -35,6 +52,10 @@ class ProductGroupImport
    */
   public function handleCategoryTreeUpload(): string
   {
+    if (!$this->isValidImportSubmission()) {
+      return '<div class="notice notice-error"><p>' . __('Ungültige Anfrage.', 'lbwp') . '</p></div>';
+    }
+
     $file = $_FILES['pg_tree_file'] ?? null;
     if (!$file || $file['error'] !== UPLOAD_ERR_OK) {
       return '<div class="notice notice-error"><p>' . __('Upload fehlgeschlagen.', 'lbwp') . '</p></div>';
@@ -57,6 +78,10 @@ class ProductGroupImport
    */
   public function handleAssignmentUpload(): string
   {
+    if (!$this->isValidImportSubmission()) {
+      return '<div class="notice notice-error"><p>' . __('Ungültige Anfrage.', 'lbwp') . '</p></div>';
+    }
+
     $file = $_FILES['pg_assign_file'] ?? null;
     if (!$file || $file['error'] !== UPLOAD_ERR_OK) {
       return '<div class="notice notice-error"><p>' . __('Upload fehlgeschlagen.', 'lbwp') . '</p></div>';
@@ -86,6 +111,7 @@ class ProductGroupImport
   {
     echo '<h2>' . __('Produktgruppen-Baum importieren', 'lbwp') . '</h2>';
     echo '<form method="post" enctype="multipart/form-data">';
+    echo wp_nonce_field(self::NONCE_ACTION, '_wpnonce', true, false);
     echo '<table class="form-table"><tr>';
     echo '<th><label for="pg_tree_file">' . __('XLSX / CSV Datei', 'lbwp') . '</label></th>';
     echo '<td><input type="file" name="pg_tree_file" id="pg_tree_file" accept=".xlsx,.csv" style="width: 100%;" /></td>';
@@ -95,6 +121,7 @@ class ProductGroupImport
 
     echo '<h2>' . __('Produktgruppen-Zuweisung importieren', 'lbwp') . '</h2>';
     echo '<form method="post" enctype="multipart/form-data">';
+    echo wp_nonce_field(self::NONCE_ACTION, '_wpnonce', true, false);
     echo '<table class="form-table"><tr>';
     echo '<th><label for="pg_assign_file">' . __('XLSX / CSV Datei', 'lbwp') . '</label></th>';
     echo '<td><input type="file" name="pg_assign_file" id="pg_assign_file" accept=".xlsx,.csv" style="width: 100%;" /></td>';
@@ -532,6 +559,10 @@ class ProductGroupImport
   {
     $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
 
+    if (!in_array($ext, self::ALLOWED_EXTENSIONS, true)) {
+      return false;
+    }
+
     if ($ext === 'xlsx') {
       return $this->convertXlsxToCsv($fileKey, $file);
     }
@@ -557,7 +588,7 @@ class ProductGroupImport
     $data = $xlsx->getSheetData(0, true, true);
     @unlink($localXlsx);
 
-    $csvPath = File::getNewUploadFolder() . pathinfo($file['name'], PATHINFO_FILENAME) . '.csv';
+    $csvPath = File::getNewUploadFolder() . $this->getSafeCsvName($file['name']);
     $csvHandle = fopen($csvPath, 'w');
     if (!$csvHandle) {
       return false;
@@ -570,6 +601,24 @@ class ProductGroupImport
     fclose($csvHandle);
 
     return $csvPath;
+  }
+
+  /**
+   * Build a safe csv file name from an uploaded file name, stripping any path components
+   * @param string $name the original uploaded file name
+   * @return string a file name that is safe to use in a local path
+   */
+  protected function getSafeCsvName(string $name): string
+  {
+    $name = basename(str_replace('\\', '/', $name));
+    $name = sanitize_file_name($name);
+    if ($name === '' || $name === '.csv') {
+      $name = 'import-' . time() . '.csv';
+    }
+    if (strtolower(pathinfo($name, PATHINFO_EXTENSION)) !== 'csv') {
+      $name .= '.csv';
+    }
+    return $name;
   }
 
   /**
@@ -603,7 +652,7 @@ class ProductGroupImport
       $delimiter = "\t";
     }
 
-    $csvPath = File::getNewUploadFolder() . $file['name'];
+    $csvPath = File::getNewUploadFolder() . $this->getSafeCsvName($file['name']);
 
     if (!$needsConversion && $delimiter === ';') {
       move_uploaded_file($tmpPath, $csvPath);

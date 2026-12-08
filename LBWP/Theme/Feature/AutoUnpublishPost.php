@@ -128,12 +128,32 @@ class AutoUnpublishPost
       $url = get_post_meta($postId, 'auto_unpublish_redirect_url', true);
       // Get the unpublish date
       $timestamp = intval(get_post_meta($postId, 'auto_unpublish_on', true));
-      if (strlen($url) > 0 && $timestamp < current_time('timestamp')) {
+      if (strlen($url) > 0 && $timestamp < current_time('timestamp') && $this->isAllowedRedirectUrl($url)) {
         $_SESSION['lbwp_auto_unpublish_message'] = get_post_meta($postId, 'auto_unpublish_message', true);;
         wp_redirect($url);
         exit;
       }
     }
+  }
+
+  /**
+   * Checks whether a stored redirect url may be used, to prevent open redirects
+   * @param string $url the stored redirect url
+   * @return bool true if the url points to this host or is a local relative path
+   */
+  protected function isAllowedRedirectUrl($url)
+  {
+    // Local relative paths are fine, protocol-relative ones are not
+    if (Strings::startsWith($url, '/') && !Strings::startsWith($url, '//')) {
+      return true;
+    }
+
+    $parts = wp_parse_url($url);
+    if (!isset($parts['scheme'], $parts['host'])) {
+      return false;
+    }
+
+    return in_array(strtolower($parts['scheme']), ['http', 'https'], true);
   }
 
   /**
@@ -282,6 +302,11 @@ class AutoUnpublishPost
       return;
     }
 
+    // Only act on saves by users who may actually edit this post
+    if (!current_user_can('edit_post', $postId)) {
+      return;
+    }
+
     // Check if we have something to save
     if (!$this->hasValidSaveableDate()) {
       delete_post_meta($postId, 'auto_unpublish_on');
@@ -303,8 +328,14 @@ class AutoUnpublishPost
 
     // Save the redirect url and message
     if ($this->settings['allowRedirects']) {
-      update_post_meta($postId, 'auto_unpublish_redirect_url', $_POST['auto_unpublish_redirect_url']);
-      update_post_meta($postId, 'auto_unpublish_message', $_POST['auto_unpublish_message']);
+      $redirectUrl = isset($_POST['auto_unpublish_redirect_url'])
+        ? esc_url_raw(wp_unslash($_POST['auto_unpublish_redirect_url']))
+        : '';
+      $message = isset($_POST['auto_unpublish_message'])
+        ? sanitize_text_field(wp_unslash($_POST['auto_unpublish_message']))
+        : '';
+      update_post_meta($postId, 'auto_unpublish_redirect_url', $redirectUrl);
+      update_post_meta($postId, 'auto_unpublish_message', $message);
     }
   }
 

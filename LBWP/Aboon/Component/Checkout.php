@@ -289,7 +289,7 @@ class Checkout extends ACFBase
    */
   public function maybeAddNewsletterSubscriber()
   {
-    $listId = intval($_POST['newsletter-subscribe']);
+    $listId = intval($_POST['newsletter-subscribe'] ?? 0);
     $email = strtolower(sanitize_email($_POST['billing_email'] ?? ''));
 
     // Leave, if no list is given (hence check was not set) or invalid email

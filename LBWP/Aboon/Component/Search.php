@@ -1587,6 +1587,8 @@ class Search extends ACFBase
   public static function trackSearchTerm($term, $results = 0, $corrected = false)
   {
     $db = WordPress::getDb();
+    // Sanitize before storing, the term is echoed in results/suggestions later
+    $term = sanitize_text_field($term);
     // Skip if the word is too short or too long
     if (strlen($term) <= 3 || strlen($term) > 40) {
       return;
@@ -2370,9 +2372,11 @@ class Search extends ACFBase
       $html .= '<div class="search-form__suggestion search-form__terms">';
       $html .= '<div class="search-form__title">Suchvorschläge</div><ul data-wg-notranslate>';
       foreach ($autocompletions as $term) {
-        $termHtml = Strings::wrap($term, $searchTerm, '<strong>', '</strong>');
-        $termHtml = str_replace($searchTerm, $visualTerm, $termHtml);
-        $html .= '<li><a href="' . $url . '#f:' . $term . '">' . $termHtml . '</a></li>';
+        // The index words may contain user input, escape them before wrapping
+        $termHtml = Strings::wrap(esc_html($term), $searchTerm, '<strong>', '</strong>');
+        // The search term is reflected from the request, escape it before it enters the html
+        $termHtml = str_replace($searchTerm, esc_html($visualTerm), $termHtml);
+        $html .= '<li><a href="' . esc_url($url . '#f:' . $term) . '">' . $termHtml . '</a></li>';
         $raw[] = array('url' => $url . '#f:' . $term, 'term' => $term);
       }
       $html .= ' </ul></div>';

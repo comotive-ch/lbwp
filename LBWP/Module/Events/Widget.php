@@ -78,19 +78,19 @@ class Widget extends \WP_Widget
       $html .= '<ul class="list-events">';
       foreach ($events as $event) {
         $html .= '
-          <li>' . Date::getTime(Date::EU_DATE, $event->startTime) . ': <a href="' . get_permalink($event->ID) . '">' . $event->post_title . '</a></li>
+          <li>' . Date::getTime(Date::EU_DATE, $event->startTime) . ': <a href="' . esc_url(get_permalink($event->ID)) . '">' . esc_html($event->post_title) . '</a></li>
         ';
       }
       $html .= '</ul>';
 
       // If there is a page, link it
       if (intval($instance['pageId']) > 0) {
-        $html .= '<p><a href="' . get_permalink($instance['pageId']) . '">' . __('Alle Events anzeigen', 'lbwp') . '</a></p>';
+        $html .= '<p><a href="' . esc_url(get_permalink($instance['pageId'])) . '">' . __('Alle Events anzeigen', 'lbwp') . '</a></p>';
       }
     } else {
       $html .= wpautop($instance['noCurrentEvents']);
       if ($instance['show_link_no_events'] && intval($instance['pageId']) > 0) {
-        $html .= '<p><a href="' . get_permalink($instance['pageId']) . '?dpe=1">' . __('Alle Events anzeigen', 'lbwp') . '</a></p>';
+        $html .= '<p><a href="' . esc_url(get_permalink($instance['pageId']) . '?dpe=1') . '">' . __('Alle Events anzeigen', 'lbwp') . '</a></p>';
       }
     }
 

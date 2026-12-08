@@ -4,6 +4,7 @@ namespace LBWP\Helper;
 
 use LBWP\Core as LbwpCore;
 use LBWP\Module\Backend\S3Upload;
+use LBWP\Module\General\Cms\SystemLog;
 use LBWP\Util\ArrayManipulation;
 use LBWP\Util\File;
 use LBWP\Util\Strings;
@@ -388,7 +389,7 @@ class PageSettingsBackend
     }
 
     // Create the field
-    $field = $this->buildContainerTag('textarea', $attr, $value);
+    $field = $this->buildContainerTag('textarea', $attr, esc_textarea($value));
     // If html follows, do so
     if (isset($config['afterHtml'])) {
       $field .= ' ' . $config['afterHtml'];
@@ -483,7 +484,7 @@ class PageSettingsBackend
     $fieldsHtml = array(array(), array());
     foreach ($values as $post) {
       $selected = in_array($post->ID, $value) ? 'selected="selected"' : '';
-      $theHtml =  '<option value="' . $post->ID . '" ' . $selected . '>' . $post->post_title . ' (' . $config['typeMap'][$post->post_type] . ')</option>';
+      $theHtml =  '<option value="' . $post->ID . '" ' . $selected . '>' . esc_html($post->post_title) . ' (' . esc_html($config['typeMap'][$post->post_type]) . ')</option>';
 
       if($selected){
         $fieldsHtml[1][array_search($post->ID, $value)] = $theHtml;
@@ -604,12 +605,21 @@ class PageSettingsBackend
   }
 
   /**
-   * Validates and saves a dropdown field
+   * Validates and saves a file upload field
    * @param array $item the item to be saved
+   * @return void
    */
   public function saveFieldUpload($item)
   {
     if (isset($_FILES[$item['id']]) && $_FILES[$item['id']]['error'] == 0) {
+      // Reject executable and active content files (svg/html/xml), they would
+      // otherwise be served as live content from the cdn/upload domain
+      $fileName = basename(str_replace('\\', '/', $_FILES[$item['id']]['name']));
+      if (File::hasUnsafeUploadExtension($fileName)) {
+        SystemLog::add('PageSettings', 'security', 'Rejected unsafe upload', $fileName);
+        return;
+      }
+
       /** @var S3Upload $upload the uploader to the configured cdn */
       $upload = LbwpCore::getInstance()->getModule(('S3Upload'));
       $url = $upload->uploadLocalFile($_FILES[$item['id']]);

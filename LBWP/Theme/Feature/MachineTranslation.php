@@ -209,12 +209,17 @@ class MachineTranslation
    */
   public static function getTranslation($strings, $source, $target, $model = 'nmt')
   {
+    // Prefer the key from wp-config (GOOGLE_MT_API_KEY), the hardcoded one is a legacy fallback
+    // TODO: Rotate this key in the Google account and remove the fallback once GOOGLE_MT_API_KEY is set everywhere.
+    $apiKey = defined('GOOGLE_MT_API_KEY') && strlen(GOOGLE_MT_API_KEY) > 0
+      ? GOOGLE_MT_API_KEY
+      : self::API_KEY;
     // Create the data array
     $data = array(
       'target' => $target,
       'source' => $source,
       'model' => $model,
-      'key' => self::API_KEY
+      'key' => $apiKey
     );
 
     // Provide an array or one string for translation
@@ -256,7 +261,7 @@ class MachineTranslation
   {
     // Depending on state of the article to translate from, use hidden fields or dropdown
     if (isset($_GET['from_post']) && isset($_GET['new_lang'])) {
-      $sourceSelection = '<input type="hidden" name="machine-translation-source" value="' . $_GET['from_post']  . '">';
+      $sourceSelection = '<input type="hidden" name="machine-translation-source" value="' . esc_attr($_GET['from_post'])  . '">';
     } else {
       // Let the user choose from maybe various posts if the posts is already existing
       $translations = Multilang::getPostTranslations(intval($_GET['post']), true);
@@ -266,7 +271,7 @@ class MachineTranslation
       ';
       // Get all the posts
       foreach ($translations as $language => $postId) {
-        $sourceSelection .= '<option value="' . $postId . '">' . strtoupper($language) . ': ' . get_the_title($postId) . '</option>';
+        $sourceSelection .= '<option value="' . intval($postId) . '">' . esc_html(strtoupper($language)) . ': ' . esc_html(get_the_title($postId)) . '</option>';
       }
       $sourceSelection .= '</select>';
     }

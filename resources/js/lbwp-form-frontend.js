@@ -655,8 +655,10 @@ var LbwpForm = {
        */
       extraData: function () {
         var field = jQuery(this).find('input[type=hidden]');
+        var form = jQuery(this).closest('form');
         return {
-          cfgKey: field.data('cfg-key')
+          cfgKey: field.data('cfg-key'),
+          formNonce: form.find('input[name=form-nonce]').val() || ''
         };
       }
     };

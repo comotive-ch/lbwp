@@ -139,7 +139,7 @@ class TransitionNotificator
   protected function prepareTemplate($template, $post)
   {
     $link = get_edit_post_link($post->ID, '&');
-    $template = str_replace('{postTitle}', $post->post_title, $template);
+    $template = str_replace('{postTitle}', esc_html($post->post_title), $template);
     $template = str_replace('{postLink}', '<a href="' . $link . '">' . $link . '</a>', $template);
     $template = str_replace('{authorName}', get_the_author_meta('display_name', $post->post_author), $template);
 

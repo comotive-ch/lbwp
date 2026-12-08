@@ -67,7 +67,7 @@ class LatestArticles extends WP_Widget
         $post_html .= '<div class="date">' . get_the_time($instance['date'], $p) . '</div>';
       }
 
-      $post_html .= '<div class="title"><a href="' . get_permalink($p->ID) . '">' . $p->post_title . '</a></div>';
+      $post_html .= '<div class="title"><a href="' . get_permalink($p->ID) . '">' . esc_html($p->post_title) . '</a></div>';
 
       if (($instance['thumbnail'] != '') && (has_post_thumbnail($p->ID))) {
         $post_html .= '<div class="thumbnail">' . get_the_post_thumbnail($p->ID, $instance['thumbnail']) . '</div>';
@@ -93,7 +93,7 @@ class LatestArticles extends WP_Widget
       if (strlen($text) == 0) {
         $text = __('mehr', 'lbwp');
       }
-      echo '<p class="latest-article-link"><a href="' . get_category_link($instance['cat']) . '">' . $text . '</a></p>';
+      echo '<p class="latest-article-link"><a href="' . get_category_link($instance['cat']) . '">' . esc_html($text) . '</a></p>';
     }
     echo $args['after_widget'];
   }

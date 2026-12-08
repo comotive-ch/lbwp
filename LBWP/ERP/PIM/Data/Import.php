@@ -24,6 +24,18 @@ class Import extends ACFBase
   const OPTION_KEY = 'current_pimport';
   const CRON_IDENTIFIER = 'pimport_run';
   const string FILTER_CUSTOM_IMPORTS = 'lbwp_pim_custom_imports';
+  const string NONCE_ACTION = 'lbwp_pimport_import';
+
+  /**
+   * Verify the nonce and capability for an import submission
+   * @return bool true if the submission may run
+   */
+  protected function isValidImportSubmission(): bool
+  {
+    return current_user_can('edit_pages')
+      && isset($_POST['_wpnonce'])
+      && wp_verify_nonce($_POST['_wpnonce'], self::NONCE_ACTION) !== false;
+  }
   /**
    * Datetime columns in wp_posts that need date format normalization
    */
@@ -100,9 +112,9 @@ class Import extends ACFBase
     if ($submittedImport) {
       $message = $submittedImport->handleUpload();
     } elseif (isset($_POST['pimport_upload']) && isset($_FILES['pimport_file'])) {
-      $message = $this->handleUpload();
+      $message = $this->isValidImportSubmission() ? $this->handleUpload() : '<div class="notice notice-error"><p>Ungültige Anfrage.</p></div>';
     } elseif (isset($_POST['pimport_reset'])) {
-      $message = $this->handleReset();
+      $message = $this->isValidImportSubmission() ? $this->handleReset() : '<div class="notice notice-error"><p>Ungültige Anfrage.</p></div>';
     } elseif (isset($_POST['pg_tree_upload'])) {
       $message = $pgImport->handleCategoryTreeUpload();
     } elseif (isset($_POST['pg_assign_upload'])) {
@@ -134,6 +146,7 @@ class Import extends ACFBase
         echo '<script>setTimeout(function(){ location.reload(); }, 15000);</script>';
       }
       echo '<form method="post" style="margin-top: 10px;">';
+      echo wp_nonce_field(self::NONCE_ACTION, '_wpnonce', true, false);
       echo '<input type="submit" name="pimport_reset" class="button-secondary" value="Import zurücksetzen und Datei löschen" onclick="return confirm(\'Sind Sie sicher? Die Import-Datei wird gelöscht.\');" />';
       echo '</form>';
       echo '<br>';
@@ -142,6 +155,7 @@ class Import extends ACFBase
     // Upload form
     echo '<h2>Produkt Stammdaten importieren</h2>';
     echo '<form method="post" enctype="multipart/form-data">';
+    echo wp_nonce_field(self::NONCE_ACTION, '_wpnonce', true, false);
     echo '<table class="form-table"><tr>';
     echo '<th><label for="pimport_file">XLSX / CSV Datei</label></th>';
     echo '<td><input type="file" name="pimport_file" id="pimport_file" accept=".xlsx,.csv" style="width: 100%;" /></td>';
@@ -303,7 +317,7 @@ class Import extends ACFBase
     $data = $xlsx->getSheetData(0, true, true);
     @unlink($localXlsx);
 
-    $csvPath = File::getNewUploadFolder() . pathinfo($file['name'], PATHINFO_FILENAME) . '.csv';
+    $csvPath = File::getNewUploadFolder() . basename(pathinfo($file['name'], PATHINFO_FILENAME)) . '.csv';
     $csvHandle = fopen($csvPath, 'w');
     if (!$csvHandle) {
       return false;
@@ -357,13 +371,13 @@ class Import extends ACFBase
 
     // Fast path: already UTF-8 semicolon — just move the file, no processing needed
     if (!$needsConversion && $currentDelimiter === ';') {
-      $csvPath = File::getNewUploadFolder() . $file['name'];
+      $csvPath = File::getNewUploadFolder() . basename($file['name']);
       move_uploaded_file($tmpPath, $csvPath);
       return $csvPath;
     }
 
     // Slow path: need to convert encoding and/or delimiter
-    $csvPath = File::getNewUploadFolder() . $file['name'];
+    $csvPath = File::getNewUploadFolder() . basename($file['name']);
     $sourceHandle = fopen($tmpPath, 'r');
     $csvHandle = fopen($csvPath, 'w');
     if (!$sourceHandle || !$csvHandle) {

@@ -89,7 +89,11 @@ abstract class Customer extends CustomerBase
     foreach ($erpAddresses as $address) {
       $hasChanges = false;
       $userId = $address->user_id;
-      $addressList = unserialize($address->meta_value);
+      // The meta only ever contains plain arrays, never instantiate classes from it
+      $addressList = unserialize($address->meta_value, array('allowed_classes' => false));
+      if (!is_array($addressList)) {
+        continue;
+      }
       foreach ($addressTypes as $type) {
         if (isset($addressList[$type])) {
           foreach ($addressList[$type] as $addressId => $addressData) {

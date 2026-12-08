@@ -15,6 +15,10 @@ use LBWP\Util\File;
 class TableEditor extends Base
 {
   /**
+   * @var string nonce action for the ajax handlers of the table editor
+   */
+  const AJAX_NONCE = 'lbwp_table_editor';
+  /**
    * @var TableHandler the table handler instance
    */
   protected $handler = NULL;
@@ -97,6 +101,8 @@ class TableEditor extends Base
     echo '
       <script type="text/javascript">
         if (typeof(LbwpFormEditor) == "undefined") { var LbwpFormEditor = {}; }
+        // Nonce for the ajax handlers of this editor
+        LbwpTableEditor.Nonce = "' . wp_create_nonce(self::AJAX_NONCE) . '";
         // Add text resources
         LbwpTableEditor.Text = {
           saveButton : "' . esc_js(__('Tabelle Speichern', 'lbwp')) . '",
@@ -118,6 +124,8 @@ class TableEditor extends Base
     if (!current_user_can('edit_posts') || ($tableId > 0 && !current_user_can('edit_post', $tableId))) {
       wp_die(-1, 403);
     }
+    // Verify the nonce of the table editor script
+    check_ajax_referer(self::AJAX_NONCE, 'nonce');
     $isNew = ($_REQUEST['isNew'] == 'true') ? 1 : 0;
 
     $html = '
@@ -162,6 +170,8 @@ class TableEditor extends Base
     if (!current_user_can('edit_posts')) {
       wp_die(-1, 403);
     }
+    // Verify the nonce of the table editor script
+    check_ajax_referer(self::AJAX_NONCE, 'nonce');
     $table = ArrayManipulation::forceArray($_POST['json']);
     // Return empty string, if there is no data yet
     if (!is_array($table['data'])) {

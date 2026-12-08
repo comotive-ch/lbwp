@@ -3,18 +3,16 @@
 namespace LBWP\ERP\PIM\Data;
 
 use LBWP\Theme\Base\Component;
+use mysqli;
 
 /**
  * Sync Attachments from PIM to multiple shops
  *
- * - runSync() — Main orchestrator: gets recent attachments from source, groups by SKU, then syncs to each destination
- * - connect() — Creates native mysqli connections from config
- * - getRecentAttachments() — Finds attachments with -N suffix in post_name modified in the last 60 minutes
- * - groupAttachmentsBySku() — Parses post_name (e.g. 345611-0) into SKU + index, groups by SKU
- * - findProductBySku() — Looks up WooCommerce product by _sku postmeta in destination DB
- * - syncAttachment() — Copies the attachment post row (insert or update by post_name match), returns destination attachment ID
- * - syncAttachmentMeta() — Deletes existing meta and copies all postmeta rows from source attachment
- * - setPostMeta() — Sets _thumbnail_id (for index 0) or _product_image_gallery (comma-separated IDs for index 1+)
+ * - runSync() — hourly: syncs the SKUs with an attachment modified in the last 60 minutes
+ * - syncSince() — syncs the SKUs with an attachment modified since a date, in batches (catch-up of new destinations)
+ * - Attachments are named "{sku}-{index}". For every changed SKU all its source attachments are synced (post row
+ *   matched by post_name, meta diffed, file meta the source doesn't have is deleted), index 0 becomes the product's
+ *   _thumbnail_id, all others its _product_image_gallery, in index order.
  *
  * @package LBWP\ERP\PIM\Data
  * @author Michael Sebel <michael@comotive.ch>
@@ -22,68 +20,84 @@ use LBWP\Theme\Base\Component;
 class AttachmentNativeSync extends Component
 {
   /**
+   * Meta describing the file of an attachment: deleted in the destination if the source doesn't have it, otherwise
+   * a stale _wp_attachment_metadata of an older file (same post_name) produces size urls that don't exist
+   */
+  const array FILE_META_KEYS = ['_wp_attached_file', '_wp_attachment_metadata', '_wp_attachment_backup_sizes'];
+  /**
    * The source DB and destination DB(s) configuration
    */
   protected array $config = LBWP_PIM_NATIVE_DB_SYNC_SETTINGS;
+
   /**
-   * Initialize the backend component, which is nice
+   * Registers the hourly sync
+   * @return void
    */
-  public function init()
+  public function init(): void
   {
     add_action('cron_hourly', [$this, 'runSync']);
   }
 
   /**
    * Sync recently modified attachments from PIM source to all destination shops
+   * @return void
    */
-  public function runSync()
+  public function runSync(): void
   {
-    if (!is_array($this->config) || !is_array($this->config['source'])) {
-      return;
+    $this->syncSince(date('Y-m-d H:i:s', strtotime('-60 minutes')));
+  }
+
+  /**
+   * Keys of the configured destinations
+   * @return string[]
+   */
+  public function getDestinationKeys(): array
+  {
+    return array_keys($this->config['destinations'] ?? []);
+  }
+
+  /**
+   * Syncs all SKUs that have an attachment modified since the given date, optionally one batch only
+   * @param string $since modified date (Y-m-d H:i:s, local time like post_modified)
+   * @param string[] $destinationKeys keys of the destinations to sync to, empty for all
+   * @param string $afterName only attachments with a post_name after this (cursor of the previous batch)
+   * @param int $limit max number of changed attachments to read, 0 for all
+   * @return array stats: attachments, skus, products, synced, cursor (last post_name read), done
+   */
+  public function syncSince(string $since, array $destinationKeys = [], string $afterName = '', int $limit = 0): array
+  {
+    $stats = ['attachments' => 0, 'skus' => 0, 'products' => 0, 'synced' => 0, 'cursor' => $afterName, 'done' => true];
+    if (!is_array($this->config['source'] ?? null)) {
+      return $stats;
     }
 
     $source = $this->connect($this->config['source']);
     if (!$source) {
-      return;
+      return $stats;
     }
 
-    $attachments = $this->getRecentAttachments($source, $this->config['source']['prefix']);
-    if (empty($attachments)) {
-      $source->close();
-      return;
+    $srcPrefix = $this->config['source']['prefix'];
+    $names = $this->getChangedAttachmentNames($source, $srcPrefix, $since, $afterName, $limit);
+    $stats['attachments'] = count($names);
+    $stats['done'] = $limit === 0 || count($names) < $limit;
+    if (count($names) > 0) {
+      $stats['cursor'] = end($names);
     }
 
-    // Group attachments by SKU
-    $bySku = $this->groupAttachmentsBySku($attachments);
+    $bySku = $this->getSourceAttachmentsBySku($source, $srcPrefix, $this->getSkusFromNames($names));
+    $stats['skus'] = count($bySku);
 
-    foreach ($this->config['destinations'] as $destConfig) {
+    foreach ($this->getDestinations($destinationKeys) as $destConfig) {
       $dest = $this->connect($destConfig);
       if (!$dest) {
         continue;
       }
 
-      foreach ($bySku as $sku => $skuAttachments) {
-        $productId = $this->findProductBySku($dest, $destConfig['prefix'], $sku);
-        if (!$productId) {
-          continue;
-        }
-
-        $galleryIds = [];
-        foreach ($skuAttachments as $att) {
-          $destAttId = $this->syncAttachment($source, $this->config['source']['prefix'], $dest, $destConfig['prefix'], $att['ID']);
-          if (!$destAttId) {
-            continue;
-          }
-
-          if ($att['index'] === 0) {
-            $this->setPostMeta($dest, $destConfig['prefix'], $productId, '_thumbnail_id', $destAttId);
-          } else {
-            $galleryIds[] = $destAttId;
-          }
-        }
-
-        if (!empty($galleryIds)) {
-          $this->setPostMeta($dest, $destConfig['prefix'], $productId, '_product_image_gallery', implode(',', $galleryIds));
+      foreach ($bySku as $sku => $attachments) {
+        $synced = $this->syncSku($source, $srcPrefix, $dest, $destConfig['prefix'], (string) $sku, $attachments);
+        if ($synced > 0) {
+          $stats['products']++;
+          $stats['synced'] += $synced;
         }
       }
 
@@ -91,67 +105,160 @@ class AttachmentNativeSync extends Component
     }
 
     $source->close();
+    return $stats;
+  }
+
+  /**
+   * Destination configs, limited to the given keys
+   * @param string[] $keys destination keys, empty for all
+   * @return array destination configs
+   */
+  protected function getDestinations(array $keys): array
+  {
+    $destinations = $this->config['destinations'] ?? [];
+    return count($keys) === 0 ? $destinations : array_intersect_key($destinations, array_flip($keys));
+  }
+
+  /**
+   * Syncs all attachments of one SKU to a destination and links them to its product
+   * @param mysqli $src source database connection
+   * @param string $srcPrefix source table prefix
+   * @param mysqli $dest destination database connection
+   * @param string $destPrefix destination table prefix
+   * @param string $sku the SKU
+   * @param array $attachments source attachment rows keyed by image index, sorted
+   * @return int number of synced attachments, 0 if the destination has no product with that SKU
+   */
+  protected function syncSku(mysqli $src, string $srcPrefix, mysqli $dest, string $destPrefix, string $sku, array $attachments): int
+  {
+    $productId = $this->findProductBySku($dest, $destPrefix, $sku);
+    if (!$productId) {
+      return 0;
+    }
+
+    $destIds = [];
+    foreach ($attachments as $index => $att) {
+      $destAttId = $this->syncAttachment($src, $srcPrefix, $dest, $destPrefix, $att);
+      if ($destAttId) {
+        $destIds[$index] = $destAttId;
+      }
+    }
+
+    $this->linkProductImages($dest, $destPrefix, $productId, $destIds);
+    return count($destIds);
+  }
+
+  /**
+   * Sets thumbnail (index 0) and gallery (all other indexes) of a product, only writes what changed
+   * @param mysqli $dest destination database connection
+   * @param string $prefix destination table prefix
+   * @param int $productId the product post ID
+   * @param int[] $destIds destination attachment IDs keyed by image index, sorted
+   * @return void
+   */
+  protected function linkProductImages(mysqli $dest, string $prefix, int $productId, array $destIds): void
+  {
+    if (count($destIds) === 0) {
+      return;
+    }
+
+    if (isset($destIds[0])) {
+      $this->setPostMetaIfChanged($dest, $prefix, $productId, '_thumbnail_id', (string) $destIds[0]);
+      unset($destIds[0]);
+    }
+
+    $this->setPostMetaIfChanged($dest, $prefix, $productId, '_product_image_gallery', implode(',', $destIds));
   }
 
   /**
    * Create a native mysqli connection from config
    * @param array $cfg database config with host, user, password, dbname
-   * @return \mysqli|null
+   * @return mysqli|null
    */
-  protected function connect(array $cfg): ?\mysqli
+  protected function connect(array $cfg): ?mysqli
   {
-    $conn = new \mysqli($cfg['host'], $cfg['user'], $cfg['password'], $cfg['dbname']);
+    $conn = new mysqli($cfg['host'], $cfg['user'], $cfg['password'], $cfg['dbname']);
     return $conn->connect_error ? null : $conn;
   }
 
   /**
-   * Find attachments modified within the last 60 minutes that have a -N suffix in post_name
-   * @param \mysqli $db source database connection
+   * Names of the attachments with a -N suffix modified since the given date, ordered by name
+   * @param mysqli $db source database connection
    * @param string $prefix table prefix
-   * @return array list of attachment rows with added 'sku' and 'index' fields
+   * @param string $since modified date
+   * @param string $afterName only names after this one
+   * @param int $limit max rows, 0 for all
+   * @return string[] post names
    */
-  protected function getRecentAttachments(\mysqli $db, string $prefix): array
+  protected function getChangedAttachmentNames(mysqli $db, string $prefix, string $since, string $afterName, int $limit): array
   {
     $table = $db->real_escape_string($prefix) . 'posts';
-    $since = date('Y-m-d H:i:s', strtotime('-60 minutes'));
-    $sql = "SELECT * FROM `{$table}`
+    $sql = "SELECT post_name FROM `{$table}`
             WHERE post_type = 'attachment'
               AND post_name REGEXP '-[0-9]+$'
-              AND post_modified >= '{$db->real_escape_string($since)}'
-            ORDER BY post_name ASC";
+              AND post_modified >= ?
+              AND post_name > ?
+            ORDER BY post_name ASC" . ($limit > 0 ? ' LIMIT ' . $limit : '');
 
-    $result = $db->query($sql);
-    if (!$result) {
-      return [];
-    }
+    $stmt = $db->prepare($sql);
+    $stmt->bind_param('ss', $since, $afterName);
+    $stmt->execute();
+    $result = $stmt->get_result();
 
-    $rows = [];
+    $names = [];
     while ($row = $result->fetch_assoc()) {
-      $rows[] = $row;
+      $names[] = $row['post_name'];
     }
-    $result->free();
-    return $rows;
+    $stmt->close();
+    return $names;
   }
 
   /**
-   * Group attachment rows by SKU, extracting sku and image index from post_name
-   * @param array $attachments raw attachment rows from getRecentAttachments
-   * @return array keyed by SKU, each value is an array of attachments with 'index' field added
+   * Unique SKUs of attachment names like "345611-0"
+   * @param string[] $names attachment post names
+   * @return string[] SKUs
    */
-  protected function groupAttachmentsBySku(array $attachments): array
+  protected function getSkusFromNames(array $names): array
   {
-    $bySku = [];
-    foreach ($attachments as $att) {
-      if (preg_match('/^(.+)-(\d+)$/', $att['post_name'], $m)) {
-        $att['sku'] = $m[1];
-        $att['index'] = (int)$m[2];
-        $bySku[$m[1]][] = $att;
+    $skus = [];
+    foreach ($names as $name) {
+      if (preg_match('/^(.+)-(\d+)$/', $name, $match)) {
+        $skus[$match[1]] = true;
       }
     }
 
-    // Sort each group by index
-    foreach ($bySku as &$group) {
-      usort($group, fn($a, $b) => $a['index'] - $b['index']);
+    return array_map('strval', array_keys($skus));
+  }
+
+  /**
+   * All source attachments of the given SKUs, not only the changed ones (the gallery is rebuilt from all of them)
+   * @param mysqli $db source database connection
+   * @param string $prefix table prefix
+   * @param string[] $skus the SKUs
+   * @return array SKU => [index => attachment row], sorted by index
+   */
+  protected function getSourceAttachmentsBySku(mysqli $db, string $prefix, array $skus): array
+  {
+    $table = $db->real_escape_string($prefix) . 'posts';
+    $stmt = $db->prepare("SELECT * FROM `{$table}` WHERE post_type = 'attachment' AND post_name LIKE ?");
+    $bySku = [];
+
+    foreach ($skus as $sku) {
+      $pattern = addcslashes($sku, '\\%_') . '-%';
+      $regex = '/^' . preg_quote($sku, '/') . '-(\d+)$/';
+      $stmt->bind_param('s', $pattern);
+      $stmt->execute();
+      $result = $stmt->get_result();
+      while ($row = $result->fetch_assoc()) {
+        if (preg_match($regex, $row['post_name'], $match)) {
+          $bySku[$sku][(int) $match[1]] = $row;
+        }
+      }
+    }
+
+    $stmt->close();
+    foreach ($bySku as &$attachments) {
+      ksort($attachments);
     }
 
     return $bySku;
@@ -159,12 +266,12 @@ class AttachmentNativeSync extends Component
 
   /**
    * Find a WooCommerce product ID by SKU in a destination database
-   * @param \mysqli $db destination database connection
+   * @param mysqli $db destination database connection
    * @param string $prefix table prefix
    * @param string $sku product SKU
    * @return int|null product post ID or null
    */
-  protected function findProductBySku(\mysqli $db, string $prefix, string $sku): ?int
+  protected function findProductBySku(mysqli $db, string $prefix, string $sku): ?int
   {
     $metaTable = $db->real_escape_string($prefix) . 'postmeta';
     $stmt = $db->prepare("SELECT post_id FROM `{$metaTable}` WHERE meta_key = '_sku' AND meta_value = ? LIMIT 1");
@@ -173,110 +280,79 @@ class AttachmentNativeSync extends Component
     $result = $stmt->get_result();
     $row = $result->fetch_assoc();
     $stmt->close();
-    return $row ? (int)$row['post_id'] : null;
+    return $row ? (int) $row['post_id'] : null;
   }
 
   /**
    * Sync a single attachment from source to destination (insert or update post + all postmeta)
-   * @param \mysqli $src source database connection
+   * @param mysqli $src source database connection
    * @param string $srcPrefix source table prefix
-   * @param \mysqli $dest destination database connection
+   * @param mysqli $dest destination database connection
    * @param string $destPrefix destination table prefix
-   * @param int $srcAttId source attachment post ID
+   * @param array $att source attachment post row
    * @return int|null the destination attachment post ID, or null on failure
    */
-  protected function syncAttachment(\mysqli $src, string $srcPrefix, \mysqli $dest, string $destPrefix, int $srcAttId): ?int
+  protected function syncAttachment(mysqli $src, string $srcPrefix, mysqli $dest, string $destPrefix, array $att): ?int
   {
-    // Fetch source attachment post
-    $srcTable = $src->real_escape_string($srcPrefix) . 'posts';
-    $result = $src->query("SELECT * FROM `{$srcTable}` WHERE ID = {$srcAttId} LIMIT 1");
-    $att = $result->fetch_assoc();
-    $result->free();
-    if (!$att) {
-      return null;
-    }
-
     $destTable = $dest->real_escape_string($destPrefix) . 'posts';
     $postName = $att['post_name'];
 
-    // Check if attachment already exists in destination by post_name + post_type
     $stmt = $dest->prepare("SELECT ID FROM `{$destTable}` WHERE post_name = ? AND post_type = 'attachment' LIMIT 1");
     $stmt->bind_param('s', $postName);
     $stmt->execute();
     $existing = $stmt->get_result()->fetch_assoc();
     $stmt->close();
 
-    // Build columns for insert/update (exclude ID)
     $columns = [];
     $values = [];
     foreach ($att as $col => $val) {
-      if ($col === 'ID') continue;
+      if ($col === 'ID') {
+        continue;
+      }
       $columns[] = "`{$col}`";
       $values[] = $val === null ? 'NULL' : "'" . $dest->real_escape_string($val) . "'";
     }
 
     if ($existing) {
-      // Update existing attachment
-      $destAttId = (int)$existing['ID'];
+      $destAttId = (int) $existing['ID'];
       $setParts = [];
       for ($i = 0; $i < count($columns); $i++) {
         $setParts[] = "{$columns[$i]} = {$values[$i]}";
       }
       $dest->query("UPDATE `{$destTable}` SET " . implode(', ', $setParts) . " WHERE ID = {$destAttId}");
     } else {
-      // Insert new attachment
       $dest->query("INSERT INTO `{$destTable}` (" . implode(', ', $columns) . ") VALUES (" . implode(', ', $values) . ")");
-      $destAttId = (int)$dest->insert_id;
+      $destAttId = (int) $dest->insert_id;
       if (!$destAttId) {
         return null;
       }
     }
 
-    // Sync all postmeta
-    $this->syncAttachmentMeta($src, $srcPrefix, $dest, $destPrefix, $srcAttId, $destAttId);
-
+    $this->syncAttachmentMeta($src, $srcPrefix, $dest, $destPrefix, (int) $att['ID'], $destAttId);
     return $destAttId;
   }
 
   /**
-   * Sync all postmeta rows for an attachment from source to destination
-   * @param \mysqli $src source database connection
+   * Sync the postmeta of an attachment: update changed, insert new, delete file meta the source doesn't have.
+   * Other destination-only meta (e.g. _pim_attachment_id, _edit_lock) is kept.
+   * @param mysqli $src source database connection
    * @param string $srcPrefix source table prefix
-   * @param \mysqli $dest destination database connection
+   * @param mysqli $dest destination database connection
    * @param string $destPrefix destination table prefix
    * @param int $srcAttId source attachment post ID
    * @param int $destAttId destination attachment post ID
+   * @return void
    */
-  protected function syncAttachmentMeta(\mysqli $src, string $srcPrefix, \mysqli $dest, string $destPrefix, int $srcAttId, int $destAttId): void
+  protected function syncAttachmentMeta(mysqli $src, string $srcPrefix, mysqli $dest, string $destPrefix, int $srcAttId, int $destAttId): void
   {
-    $srcMetaTable = $src->real_escape_string($srcPrefix) . 'postmeta';
-    $destMetaTable = $dest->real_escape_string($destPrefix) . 'postmeta';
-
-    // Fetch all source meta
-    $result = $src->query("SELECT meta_key, meta_value FROM `{$srcMetaTable}` WHERE post_id = {$srcAttId}");
-    if (!$result) {
+    $srcMeta = $this->getSourceMeta($src, $srcPrefix, $srcAttId);
+    if ($srcMeta === null) {
       return;
     }
 
-    // Build source meta map (include the asset key override)
-    $srcMeta = [];
-    while ($row = $result->fetch_assoc()) {
-      $srcMeta[$row['meta_key']] = $row['meta_value'];
-    }
-    $result->free();
-    $srcMeta['_asset_key_override'] = ASSET_KEY;
+    $destMetaTable = $dest->real_escape_string($destPrefix) . 'postmeta';
+    $destMeta = $this->getDestinationMeta($dest, $destMetaTable, $destAttId);
 
-    // Fetch existing destination meta
-    $destResult = $dest->query("SELECT meta_id, meta_key, meta_value FROM `{$destMetaTable}` WHERE post_id = {$destAttId}");
-    $destMeta = [];
-    if ($destResult) {
-      while ($row = $destResult->fetch_assoc()) {
-        $destMeta[$row['meta_key']] = $row;
-      }
-      $destResult->free();
-    }
-
-    // Update existing, insert new, delete orphaned
     foreach ($srcMeta as $key => $value) {
       if (isset($destMeta[$key])) {
         if ($destMeta[$key]['meta_value'] !== $value) {
@@ -293,28 +369,82 @@ class AttachmentNativeSync extends Component
         $stmt->close();
       }
     }
+
+    foreach (array_intersect_key($destMeta, array_flip(self::FILE_META_KEYS)) as $orphan) {
+      $dest->query("DELETE FROM `{$destMetaTable}` WHERE meta_id = " . (int) $orphan['meta_id']);
+    }
   }
 
   /**
-   * Set or update a single postmeta value in the destination database
-   * @param \mysqli $db destination database connection
+   * Meta of a source attachment, plus the asset key override pointing the destination to the source's files
+   * @param mysqli $src source database connection
+   * @param string $srcPrefix source table prefix
+   * @param int $srcAttId source attachment post ID
+   * @return array|null meta key => value, null on query failure
+   */
+  protected function getSourceMeta(mysqli $src, string $srcPrefix, int $srcAttId): ?array
+  {
+    $srcMetaTable = $src->real_escape_string($srcPrefix) . 'postmeta';
+    $result = $src->query("SELECT meta_key, meta_value FROM `{$srcMetaTable}` WHERE post_id = {$srcAttId}");
+    if (!$result) {
+      return null;
+    }
+
+    $meta = [];
+    while ($row = $result->fetch_assoc()) {
+      $meta[$row['meta_key']] = $row['meta_value'];
+    }
+    $result->free();
+    $meta['_asset_key_override'] = ASSET_KEY;
+    return $meta;
+  }
+
+  /**
+   * Meta rows of a destination attachment
+   * @param mysqli $dest destination database connection
+   * @param string $destMetaTable destination postmeta table
+   * @param int $destAttId destination attachment post ID
+   * @return array meta key => row with meta_id and meta_value
+   */
+  protected function getDestinationMeta(mysqli $dest, string $destMetaTable, int $destAttId): array
+  {
+    $meta = [];
+    $result = $dest->query("SELECT meta_id, meta_key, meta_value FROM `{$destMetaTable}` WHERE post_id = {$destAttId}");
+    if ($result) {
+      while ($row = $result->fetch_assoc()) {
+        $meta[$row['meta_key']] = $row;
+      }
+      $result->free();
+    }
+
+    return $meta;
+  }
+
+  /**
+   * Set or update a single postmeta value in the destination database, only if it differs
+   * @param mysqli $db destination database connection
    * @param string $prefix table prefix
    * @param int $postId post ID
    * @param string $key meta key
-   * @param mixed $value meta value
+   * @param string $value meta value
+   * @return void
    */
-  protected function setPostMeta(\mysqli $db, string $prefix, int $postId, string $key, $value): void
+  protected function setPostMetaIfChanged(mysqli $db, string $prefix, int $postId, string $key, string $value): void
   {
     $table = $db->real_escape_string($prefix) . 'postmeta';
-    $stmt = $db->prepare("SELECT meta_id FROM `{$table}` WHERE post_id = ? AND meta_key = ? LIMIT 1");
+    $stmt = $db->prepare("SELECT meta_id, meta_value FROM `{$table}` WHERE post_id = ? AND meta_key = ? LIMIT 1");
     $stmt->bind_param('is', $postId, $key);
     $stmt->execute();
     $existing = $stmt->get_result()->fetch_assoc();
     $stmt->close();
 
+    if ($existing && $existing['meta_value'] === $value) {
+      return;
+    }
+
     if ($existing) {
       $stmt = $db->prepare("UPDATE `{$table}` SET meta_value = ? WHERE meta_id = ?");
-      $metaId = (int)$existing['meta_id'];
+      $metaId = (int) $existing['meta_id'];
       $stmt->bind_param('si', $value, $metaId);
     } else {
       $stmt = $db->prepare("INSERT INTO `{$table}` (post_id, meta_key, meta_value) VALUES (?, ?, ?)");

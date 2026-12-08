@@ -20,19 +20,15 @@ class Core
   /**
    * @var int Revisionnumber of the plugins (not svn revision, only for updates)
    */
-  const REVISION = 495;
+  const REVISION = 498;
   /**
    * @var int CSS/JS file version for cloudfront
    */
   const VERSION = 40;
   /**
-   * @var string Superlogin user
+   * @var int seconds a superlogin stays valid after activation
    */
-  const USER_KEY = 'admin';
-  /**
-   * @var string Superlogin passphrase
-   */
-  const USER_PASS = SECURE_AUTH_KEY;
+  const int SUPERLOGIN_TTL = 300;
   /**
    * @var string The admins email adress for _really_ important things
    */
@@ -129,15 +125,6 @@ class Core
       }
     } else {
       $this->loadModules('FrontendModules');
-    }
-
-    // Special hack to allow full caching of ajax requests
-    if (isset($_GET['forceHtmlCache'])) {
-      if ($this->features['FrontendModules']['HTMLCache'] == 1) {
-        $classname = $this->featureData['FrontendModules']['sub']['HTMLCache']['class'];
-        $this->module['HTMLCache'] = new $classname($this);
-        $this->module['HTMLCache']->initialize();
-      }
     }
 
     // Do update once, if needed
@@ -351,13 +338,45 @@ class Core
   public static function isSuperlogin()
   {
     if (!self::$isSuperloginChecked) {
-      $hash = Cookie::get('lbwp-superlogin');
       self::$isSuperloginChecked = true;
-      if (md5(self::USER_PASS) . md5(self::USER_KEY) == $hash) {
-        self::$isSuperlogin = true;
-      }
+      self::$isSuperlogin = self::isValidSuperloginToken(Cookie::get('lbwp-superlogin'));
     }
     return self::$isSuperlogin;
+  }
+
+  /**
+   * Creates a signed superlogin token that expires after SUPERLOGIN_TTL seconds
+   * @return string the token to store in the cookie
+   */
+  public static function createSuperloginToken(): string
+  {
+    $expires = time() + self::SUPERLOGIN_TTL;
+    return $expires . '.' . self::signSuperloginExpiry($expires);
+  }
+
+  /**
+   * @param mixed $token the token from the cookie
+   * @return bool true if the token is correctly signed and not expired
+   */
+  protected static function isValidSuperloginToken($token): bool
+  {
+    if (!is_string($token) || !str_contains($token, '.')) {
+      return false;
+    }
+
+    [$expires, $signature] = explode('.', $token, 2);
+    return ctype_digit($expires)
+      && intval($expires) >= time()
+      && hash_equals(self::signSuperloginExpiry(intval($expires)), $signature);
+  }
+
+  /**
+   * @param int $expires the expiry timestamp
+   * @return string the hmac signature of the expiry
+   */
+  protected static function signSuperloginExpiry(int $expires): string
+  {
+    return hash_hmac('sha256', 'lbwp-superlogin|' . $expires, SECURE_AUTH_KEY);
   }
 
   /**

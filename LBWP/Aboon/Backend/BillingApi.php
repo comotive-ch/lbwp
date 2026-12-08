@@ -64,8 +64,13 @@ class BillingApi extends Component
   {
     $db = WordPress::getDb();
     $keys = $db->get_col('SELECT consumer_secret FROM ' . $db->prefix . 'woocommerce_api_keys');
+    // Reject empty checks and compare in constant time
+    if (!is_string($check) || strlen($check) === 0) {
+      return false;
+    }
+
     foreach ($keys as $key) {
-      if ($check === md5($key)) {
+      if (hash_equals(md5($key), $check)) {
         return true;
       }
     }
@@ -211,10 +216,10 @@ class BillingApi extends Component
       $confirmUrl = $baseUrl. '/wp-content/plugins/lbwp/views/cron/job.php?identifier=aboon_finish_refund&data=' . $refund->ID;
       $currency = get_post_meta($refund->ID, '_order_currency', true);
       $address = trim(
-        get_post_meta($refund->ID, '_billing_first_name', true) . ' ' .
-        get_post_meta($refund->ID, '_billing_last_name', true) . ', ' .
-        get_post_meta($refund->ID, '_billing_address_1', true) . ', ' .
-        get_post_meta($refund->ID, '_billing_company', true)
+        esc_html(get_post_meta($refund->ID, '_billing_first_name', true)) . ' ' .
+        esc_html(get_post_meta($refund->ID, '_billing_last_name', true)) . ', ' .
+        esc_html(get_post_meta($refund->ID, '_billing_address_1', true)) . ', ' .
+        esc_html(get_post_meta($refund->ID, '_billing_company', true))
       );
       $actualRefundId = $db->get_var('
         SELECT ID FROM ' . $db->posts . ' WHERE post_parent = ' . $refund->ID . ' AND post_type = "shop_order_refund"
@@ -222,14 +227,14 @@ class BillingApi extends Component
 
       $html .= '
         <tr>
-          <td><a href="'. $url .'/post.php?post=' . $refund->ID . '&action=edit" target="_blank">#' . $refund->ID . '</a></td>
+          <td><a href="'. esc_url($url) .'/post.php?post=' . intval($refund->ID) . '&action=edit" target="_blank">#' . intval($refund->ID) . '</a></td>
           <td>' . $address . '</td>
-          <td>' . $currency . ' ' . get_post_meta($refund->ID, '_order_total', true) . '</td>
-          <td>' . $currency . ' ' . number_format(get_post_meta($actualRefundId, '_refund_amount', true), 2) . '</td>
-          <td>' . get_post_meta($refund->ID, 'aboon_refund_state', true) . '</td>
-          <td>' . $refund->post_status . '</td>
-          <td>' . $refund->post_date . '</td>
-          <td><a href="' . $confirmUrl . '" target="_blank">Erledigt markieren (Status=3)</a></td>
+          <td>' . esc_html($currency) . ' ' . esc_html(get_post_meta($refund->ID, '_order_total', true)) . '</td>
+          <td>' . esc_html($currency) . ' ' . number_format(get_post_meta($actualRefundId, '_refund_amount', true), 2) . '</td>
+          <td>' . esc_html(get_post_meta($refund->ID, 'aboon_refund_state', true)) . '</td>
+          <td>' . esc_html($refund->post_status) . '</td>
+          <td>' . esc_html($refund->post_date) . '</td>
+          <td><a href="' . esc_url($confirmUrl) . '" target="_blank">Erledigt markieren (Status=3)</a></td>
         </tr>
       ';
     }

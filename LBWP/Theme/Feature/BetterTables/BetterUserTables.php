@@ -195,7 +195,9 @@ class BetterUserTables extends BetterTables{
       // Build row data in the order of $dataKeys
       $row = array();
       foreach ($dataKeys as $key) {
-        $row[] = isset($data[$key]) ? $data[$key] : '';
+        // CRM contact data is fully attacker controllable, escape it before it
+        // reaches the innerHTML sink of the table renderer
+        $row[] = isset($data[$key]) ? esc_html($data[$key]) : '';
       }
 
       // Normalize user id field (support common variants)
@@ -228,7 +230,12 @@ class BetterUserTables extends BetterTables{
 
   public function getUsersSettings($data){
     $postData = $data->get_params();
-    $settingsFromMetas = get_user_meta($postData['user_id'], 'bettertables-users-settings');
+    $userId = intval($postData['user_id'] ?? 0);
+    // Users may only read their own settings, admins may read any
+    if($userId !== get_current_user_id() && !current_user_can('manage_options')){
+      return new \WP_Error('rest_forbidden', __('Keine Berechtigung.', 'lbwp'), array('status' => 403));
+    }
+    $settingsFromMetas = get_user_meta($userId, 'bettertables-users-settings');
 
     if(!is_array($settingsFromMetas)){
       $settingsFromMetas = array();
@@ -237,7 +244,7 @@ class BetterUserTables extends BetterTables{
     }
 
     $fieldsTitles = $this->getColumnLabels();
-    $cols = $this->getColumns($postData['user_id'], $this->settings['crmComponent']->getContactsByCategory(-1, true)[0], true);
+    $cols = $this->getColumns($userId, $this->settings['crmComponent']->getContactsByCategory(-1, true)[0], true);
     foreach($cols as $colname => $value){
       $label = $fieldsTitles[$colname] ?? ucfirst($colname);
       $cols[$colname] = [$label, true];
@@ -256,7 +263,11 @@ class BetterUserTables extends BetterTables{
     $saved = false;
 
     if($settings !== null){
-      $userId = $settings['user_id'];
+      $userId = intval($settings['user_id'] ?? 0);
+      // Users may only write their own settings, admins may write any
+      if($userId !== get_current_user_id() && !current_user_can('manage_options')){
+        return false;
+      }
       unset($settings['user_id']);
       $saved = update_user_meta($userId, 'bettertables-users-settings', $settings);
     }

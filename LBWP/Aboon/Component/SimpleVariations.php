@@ -482,13 +482,19 @@ class SimpleVariations extends ACFBase
 			if(stripos($vKey, self::VARIANTS_KEY) !== false && stripos($vKey, 'row-num') === false){
 				$value = $fMethod[$vKey];
 
+				// Never store raw request values, variant data is rendered in cart, mails and backend
+				if(!is_scalar($value)){
+					continue;
+				}
+				$value = sanitize_text_field((string) $value);
+
 				if($value === ''){
 					continue;
 				}
 				
 				// Add prefix and row number for text fields
-				if(isset($fMethod[$vKey . '-row-num'])){
-					$value = 'Text: ' . $value . '_' . $fMethod[$vKey . '-row-num'];
+				if(isset($fMethod[$vKey . '-row-num']) && is_scalar($fMethod[$vKey . '-row-num'])){
+					$value = 'Text: ' . $value . '_' . sanitize_text_field((string) $fMethod[$vKey . '-row-num']);
 					unset($fMethod[$vKey . '-row-num']);
 				}
 

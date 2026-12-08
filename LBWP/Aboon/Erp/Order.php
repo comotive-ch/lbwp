@@ -21,7 +21,6 @@ abstract class Order extends Component
    */
   public function init()
   {
-    add_action('rest_api_init', array($this, 'registerApiEndpoints'));
     add_action('cron_job_manual_aboon_erp_order_register_full_sync', array($this, 'registerFullSync'));
     add_action('cron_job_aboon_erp_order_sync_page', array($this, 'runBulkImportCron'));
   }
@@ -76,19 +75,6 @@ abstract class Order extends Component
         current_time('timestamp') => 'aboon_erp_order_sync_page::' . (++$page)
       ));
     }
-  }
-
-  /**
-   * Register the api trigger endpoint
-   */
-  public function registerApiEndpoints()
-  {
-    // TODO: This endpoint receives ERP webhook triggers. Review whether authentication should be added.
-    register_rest_route('aboon/erp/order', 'trigger', array(
-      'methods' => \WP_REST_Server::ALLMETHODS,
-      'callback' => array($this, 'provideExternalTrigger'),
-      'permission_callback' => '__return_true',
-    ));
   }
 
   /**

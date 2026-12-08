@@ -268,7 +268,7 @@ class Coupons extends Component
    */
   public function addDuplicateAction($actions, $post)
   {
-    $url = '/wp-admin/edit.php?post_type=' . self::POST_TYPE . '&duplicate&post_id=' . $post->ID;
+    $url = '/wp-admin/edit.php?post_type=' . self::POST_TYPE . '&duplicate&_wpnonce=' . rawurlencode(wp_create_nonce('lbwp_coupons_duplicate')) . '&post_id=' . $post->ID;
     $actions['duplicate'] = '<a href="#"
       onclick="let num = prompt(\'Anzahl Duplizierungen\');  if(num && num < 999){window.location.href=\'' . $url . '&number=\' + num}">Duplizieren</a>';
 
@@ -286,7 +286,15 @@ class Coupons extends Component
     if ($post_type === self::POST_TYPE) {
       // Duplicate (request)
       if (isset($_GET['duplicate'])) {
-        $this->sendDuplicateRequest($_GET['post_id'], $_GET['number']);
+        $postId = intval($_GET['post_id'] ?? 0);
+        // Cap the amount server side, the generation loop has no internal limit
+        $number = min(intval($_GET['number'] ?? 1), 999);
+        // Only users allowed to edit the coupon may trigger it, with a valid nonce
+        if ($postId > 0 && current_user_can('edit_post', $postId)
+          && isset($_GET['_wpnonce'])
+          && wp_verify_nonce(sanitize_text_field(wp_unslash($_GET['_wpnonce'])), 'lbwp_coupons_duplicate') !== false) {
+          $this->sendDuplicateRequest($postId, $number);
+        }
       }
 
       // Duplicate (redirect)
@@ -325,7 +333,11 @@ class Coupons extends Component
       }
 
       if(isset($_POST['import-coupons']) && isset($_FILES['import-coupons-file'])){
-        $this->importCoupons();
+        // Only users allowed to manage coupons may import, with a valid nonce
+        if (current_user_can('manage_woocommerce') && isset($_POST['_wpnonce'])
+          && wp_verify_nonce($_POST['_wpnonce'], 'lbwp_coupons_import') !== false) {
+          $this->importCoupons();
+        }
       }
     }
   }
@@ -396,7 +408,8 @@ class Coupons extends Component
    */
   public function handleAjaxRequest()
   {
-    if (!current_user_can('manage_woocommerce')) {
+    if (!current_user_can('manage_woocommerce') || !isset($_POST['nonce'])
+      || wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['nonce'])), 'lbwp_coupons_duplicate') === false) {
       wp_die('Unauthorized', 403);
     }
     SystemLog::mDebug('data', $_POST);
@@ -479,7 +492,7 @@ class Coupons extends Component
     echo '<script>
       window.onload = function(){
         console.log("start duplicating");
-        let postData = {postId: ' . $postId . ', number: ' . $number . '}
+        let postData = {postId: ' . $postId . ', number: ' . $number . ', nonce: \'' . wp_create_nonce('lbwp_coupons_duplicate') . '\'}
         jQuery.post("' . admin_url('admin-ajax.php') . '?action=duplicate_coupons", postData, function(data, response){
           console.log("coupons generated");
         });
@@ -534,6 +547,7 @@ class Coupons extends Component
 
   public function addImportFields($views){
     echo '<form method="post" enctype="multipart/form-data">
+        ' . wp_nonce_field('lbwp_coupons_import', '_wpnonce', true, false) . '
         <strong>Gutscheine Importieren</strong><br>
         Beispiel-Datei herunter laden: <a href="?post_type=' . self::POST_TYPE . '&download-import-template">Import-Vorlage.xlsx</a><br>
         <input type="file" name="import-coupons-file" accept=".xlsx">
@@ -549,6 +563,13 @@ class Coupons extends Component
    */
   private function importCoupons(): void
   {
+    // Only spreadsheet files may be handed to the parser
+    $uploadExtension = strtolower(pathinfo($_FILES['import-coupons-file']['name'], PATHINFO_EXTENSION));
+    if (!in_array($uploadExtension, ['xlsx', 'xls', 'ods', 'csv'], true)) {
+      wp_admin_notice('Nur Excel- oder CSV-Dateien sind erlaubt.', array('type' => 'error'));
+      return;
+    }
+
     set_time_limit(1800);
     ini_set('memory_limit', '2048M');
     wp_defer_term_counting(true);

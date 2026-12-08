@@ -329,11 +329,11 @@ class BetterPostTables extends BetterTables{
         return $post->ID;
 
       case 'post_title':
-        return $post->post_title;
+        return esc_html($post->post_title);
 
       case 'post_author':
         $author = get_user_by('id', $post->post_author);
-        return $author ? $author->display_name : '';
+        return $author ? esc_html($author->display_name) : '';
 
       case 'post_date':
         return get_the_date('d.m.Y H:i', $post);
@@ -343,23 +343,23 @@ class BetterPostTables extends BetterTables{
 
       case 'post_status':
         $statuses = get_post_statuses();
-        return isset($statuses[$post->post_status]) ? $statuses[$post->post_status] : $post->post_status;
+        return isset($statuses[$post->post_status]) ? esc_html($statuses[$post->post_status]) : esc_html($post->post_status);
 
       case 'post_type':
         $typeObj = get_post_type_object($post->post_type);
-        return $typeObj ? $typeObj->labels->singular_name : $post->post_type;
+        return $typeObj ? esc_html($typeObj->labels->singular_name) : esc_html($post->post_type);
 
       case 'categories':
         $terms = get_the_terms($post->ID, 'category');
         if ($terms && !is_wp_error($terms)) {
-          return implode(', ', wp_list_pluck($terms, 'name'));
+          return implode(', ', array_map('esc_html', wp_list_pluck($terms, 'name')));
         }
         return '';
 
       case 'tags':
         $terms = get_the_terms($post->ID, 'post_tag');
         if ($terms && !is_wp_error($terms)) {
-          return implode(', ', wp_list_pluck($terms, 'name'));
+          return implode(', ', array_map('esc_html', wp_list_pluck($terms, 'name')));
         }
         return '';
 
@@ -382,7 +382,7 @@ class BetterPostTables extends BetterTables{
           return call_user_func($this->customColumns[$column], $post);
         }
         // Try post meta (also covers custom columns passed as simple list)
-        return (string) get_post_meta($post->ID, $column, true);
+        return esc_html((string) get_post_meta($post->ID, $column, true));
     }
   }
 

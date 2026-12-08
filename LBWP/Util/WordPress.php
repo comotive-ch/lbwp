@@ -247,14 +247,30 @@ class WordPress
   }
 
   /**
+   * Remote files are only fetched over http(s) and never with an executable or active content extension
+   * @param string $url the remote file url
+   * @return bool true if the url may be fetched
+   */
+  protected static function isSafeRemoteFileUrl($url): bool
+  {
+    $isHttp = Strings::startsWith($url, 'http://') || Strings::startsWith($url, 'https://');
+    return $isHttp && !File::hasUnsafeUploadExtension(File::getFileOnly($url));
+  }
+
+  /**
    * @param $url
    * @param $parentId
    * @return int|WP_Error
    */
   public static function createAttachmentImageFromUrl($url, $parentId)
   {
+    if (!self::isSafeRemoteFileUrl($url)) {
+      return 0;
+    }
+
     $fileName = File::getFileOnly($url);
     Strings::alphaNumFiles($fileName);
+
     $tempFile = File::getNewUploadFolder() . $fileName;
     // Get binary
     $ch = curl_init();
@@ -262,10 +278,15 @@ class WordPress
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
     curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 1);
     curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
     $binaryData = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     curl_close($ch);
-    // Get binary of image with curl
+
+    if ($binaryData === false || $httpCode >= 400) {
+      return 0;
+    }
+
     file_put_contents($tempFile, $binaryData);
     return WordPress::createAttachmentImageFromFile($tempFile, $parentId);
   }
@@ -278,19 +299,29 @@ class WordPress
    */
   public static function createAttachmentFromUrl($url, $parentId)
   {
+    if (!self::isSafeRemoteFileUrl($url)) {
+      return 0;
+    }
+
     $fileName = File::getFileOnly($url);
     Strings::alphaNumFiles($fileName);
+
     $tempFile = File::getNewUploadFolder() . $fileName;
     // Get binary
     $ch = curl_init();
     curl_setopt($ch, CURLOPT_URL, $url);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
     curl_setopt($ch, CURLOPT_TIMEOUT, 10);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
     $binaryData = curl_exec($ch);
-    // Get binary of file with curl
-    file_put_contents($tempFile, $binaryData);
+    $httpCode = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     curl_close($ch);
+
+    if ($binaryData === false || $httpCode >= 400) {
+      return 0;
+    }
+
+    file_put_contents($tempFile, $binaryData);
 
     if (!function_exists('wp_generate_attachment_metadata')){
       require_once(ABSPATH . 'wp-admin/includes/image.php');
@@ -353,7 +384,11 @@ class WordPress
     try {
       // Insert the attachment, this starts the upload
       $attachmentId = wp_insert_attachment($attachment, $file, $parentId);
-      // Generate the metadata for the attachment, and update the database record.
+      // S3Upload renames (lowercases / strips) the file while inserting, the metadata has to be read from the new name
+      $attachedFile = get_attached_file($attachmentId, true);
+      if (is_string($attachedFile) && file_exists($attachedFile)) {
+        $file = $attachedFile;
+      }
       $attachmentData = wp_generate_attachment_metadata($attachmentId, $file);
       wp_update_attachment_metadata($attachmentId, $attachmentData);
     } catch (\Exception $e) {
@@ -711,8 +746,10 @@ class WordPress
   }
 
   /**
-   * @param $key
-   * @param $postId
+   * Renders one registered post table column cell for the given post.
+   * @param string $key the column key
+   * @param int $postId the post id
+   * @return void
    */
   public static function addPostTableColumnCell($key, $postId)
   {
@@ -728,7 +765,7 @@ class WordPress
         call_user_func($config['callback'], $value, $postId);
       } else {
         // If there is no callback, simple print the value of the meta field
-        echo $value;
+        echo esc_html(is_array($value) ? implode(', ', $value) : $value);
       }
     }
   }

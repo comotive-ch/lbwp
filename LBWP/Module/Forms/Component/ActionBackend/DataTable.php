@@ -772,7 +772,9 @@ class DataTable extends Base
    */
   public function deleteDataTableRow()
   {
-    if (!current_user_can('edit_pages')) {
+    // Verify the nonce of the data table backend script, same UI as editDataTableRow
+    if (!current_user_can('edit_pages') || !isset($_POST['nonce'])
+      || wp_verify_nonce($_POST['nonce'], 'lbwp_data_table_row_edit') === false) {
       exit;
     }
 
@@ -826,7 +828,9 @@ class DataTable extends Base
    */
   public function editDataTableRow()
   {
-    if (!current_user_can('edit_pages')) {
+    // Verify the nonce of the data table backend script
+    if (!current_user_can('edit_pages') || !isset($_POST['nonce'])
+      || wp_verify_nonce($_POST['nonce'], 'lbwp_data_table_row_edit') === false) {
       exit;
     }
 
@@ -841,7 +845,11 @@ class DataTable extends Base
       // Switch out the values respectively
       if ($key == $rowIndex) {
         $index = 0;
-        $row = $_POST['rowData'];
+        // Sanitize the attacker controlled keys, values are escaped on render
+        $row = array();
+        foreach ($_POST['rowData'] as $rowDataKey => $rowDataValue) {
+          $row[sanitize_text_field($rowDataKey)] = $rowDataValue;
+        }
       }
       // Add row to new data
       $newData[] = $row;

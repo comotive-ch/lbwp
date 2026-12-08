@@ -43,7 +43,7 @@ class SimpleContent extends Base
     if ($showTitle) {
       $html = '
         <header>
-          <h2>' . $this->post->post_title . '</h2>
+          <h2>' . esc_html($this->post->post_title) . '</h2>
         </header>
       ';
     }

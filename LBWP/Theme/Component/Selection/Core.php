@@ -16,6 +16,7 @@ use LBWP\Util\External;
 use LBWP\Util\Strings;
 use LBWP\Util\WordPress;
 use LBWP\Helper\Metabox;
+use WP_Post;
 use \CMNL;
 use \ComotiveNL\Newsletter\Item\Item;
 use \ComotiveNL\Newsletter\Newsletter\Newsletter;
@@ -128,7 +129,11 @@ class Core extends Component
   {
     register_rest_route('news/scope', 'push', array(
       'methods' => \WP_REST_Server::CREATABLE,
-      'callback' => array($this, 'receiveScopeArticle')
+      'callback' => array($this, 'receiveScopeArticle'),
+      // Creating posts and fetching remote images requires an authenticated user
+      'permission_callback' => function () {
+        return current_user_can('edit_posts');
+      }
     ));
   }
 
@@ -490,6 +495,11 @@ class Core extends Component
    */
   public function handleManualProcesses()
   {
+    // These actions run imports and newsletter sends, require cap and nonce
+    if (!current_user_can('edit_posts') || !isset($_POST['_wpnonce']) || wp_verify_nonce($_POST['_wpnonce'], 'lbwp_selection_processes') === false) {
+      return;
+    }
+
     if (isset($_POST['runImporter'])) {
       $this->importMessage = $this->importer->run($_POST['import-selection']);
     }
@@ -778,7 +788,13 @@ class Core extends Component
    */
   public function reImportItemDate()
   {
+    // Only users allowed to edit the target post may trigger the re-import
     $id = intval($_REQUEST['id']);
+    if (!current_user_can('edit_posts') || !current_user_can('edit_post', $id)
+      || !isset($_REQUEST['_wpnonce']) || wp_verify_nonce($_REQUEST['_wpnonce'], 'lbwp_selection_reimport') === false) {
+      WordPress::sendJsonResponse(array('info' => '', 'id' => 0, 'url' => ''));
+    }
+
     $url = get_post_meta($id, 'url', true);
     // Try getting the post date of that url
     $date = Date::getRemoteUrlPublishDate($url);
@@ -789,7 +805,7 @@ class Core extends Component
         'ID' => $id,
         'post_date' => $converted
       ));
-      $info = 'Setze ' . $converted . ' für ' . $url;
+      $info = 'Setze ' . esc_html($converted) . ' für ' . esc_html($url);
     } else {
       $info = 'Datum nicht auffindbar. <a href="/wp-admin/post.php?post=' . $id . '&action=edit" target="_blank">Manuell bearbeiten</a>';
     }
@@ -828,7 +844,7 @@ class Core extends Component
       $options = '';
       foreach ($selections as $selection) {
         $items = array_map('intval', get_post_meta($selection->ID, 'news'));
-        $options .= '<option value="' . $selection->ID . '" data-items="' . json_encode($items) . '">' . $selection->post_title . ' (' . $selection->post_date . ')</option>';
+        $options .= '<option value="' . $selection->ID . '" data-items="' . json_encode($items, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) . '">' . esc_html($selection->post_title) . ' (' . esc_html($selection->post_date) . ')</option>';
       }
     }
 
@@ -842,6 +858,7 @@ class Core extends Component
         <script type="text/javascript">
           jQuery(function() {
             var nextIndex = -1;
+            var reImportNonce = \'' . wp_create_nonce('lbwp_selection_reimport') . '\';
             jQuery("[name=run-date-reimport]").on("click", function() {
               runNextDateConversion();
             });
@@ -850,7 +867,7 @@ class Core extends Component
               nextIndex++;
               var items = jQuery("[name=reimport-id] option:selected").data("items");
               if (items.length >= nextIndex) {
-                jQuery.post("/wp-admin/admin-ajax.php?action=reImportItemDate&id=" + items[nextIndex], function(response) {
+                jQuery.post("/wp-admin/admin-ajax.php?action=reImportItemDate&id=" + items[nextIndex] + "&_wpnonce=" + reImportNonce, function(response) {
                   jQuery(".reimport-results-container").append("<li>" + response.info + "</li>");
                   runNextDateConversion();
                 });
@@ -891,6 +908,7 @@ class Core extends Component
       <div class="wrap">
         <h1 class="wp-heading-inline">Import & Versand</h1>
         <form action="" method="post">
+          ' . wp_nonce_field('lbwp_selection_processes', '_wpnonce', true, false) . '
           ' . $html . '
         </form>
         <br class="clear">
@@ -910,7 +928,7 @@ class Core extends Component
     ));
 
     foreach ($selections as $selection) {
-      $html .= '<option value="' . $selection->ID . '">' . $selection->post_title . ' (' . $selection->post_date . ')</option>';
+      $html .= '<option value="' . $selection->ID . '">' . esc_html($selection->post_title) . ' (' . esc_html($selection->post_date) . ')</option>';
     }
 
     $html .= '</select>';
@@ -1152,7 +1170,7 @@ class Core extends Component
     foreach ($selection['categories'] as $term => $category) {
       $html .= '<section class="category-container category-' . $term . '">';
       $html .= '<div class="container-inner">';
-      $html .= '<h2 class="category-label">' . $category['name'] . '</h2>';
+      $html .= '<h2 class="category-label">' . esc_html($category['name']) . '</h2>';
       // And now print the articles
       foreach ($category['articles'] as $article) {
         // Make sure the global post is replaced with the item for share buttons
@@ -1162,7 +1180,7 @@ class Core extends Component
         if (isset($article['attachment']) && strlen($article['attachment']) > 0) {
           $image = '
             <div class="news-image-container">
-              <a href="' . $article['redirect'] . '"><img src="' . $article['attachment'] . '" /></a>
+              <a href="' . esc_url($article['redirect']) . '"><img src="' . esc_url($article['attachment']) . '" /></a>
             </div>
           ';
         }
@@ -1171,7 +1189,7 @@ class Core extends Component
         if ($article['type'] == 'type-item' && strlen($article['redirect']) > 0) {
           $footer = '
             <footer>
-              <a class="source-link" href="' . $article['redirect'] . '" target="_blank">' . $this->icon('link') . ' ' . $article['source'] . '</a>
+              <a class="source-link" href="' . esc_url($article['redirect']) . '" target="_blank">' . $this->icon('link') . ' ' . esc_html($article['source']) . '</a>
               ' . Buttons::get() . '
             </footer>
           ';
@@ -1181,10 +1199,10 @@ class Core extends Component
           <article class="news-item ' . $article['type'] . '">
             <div class="news-header-container">
             ' . $image . '
-            <h3 class="eb-dev-v"><a href="' . $article['redirect'] . '" target="_blank">' . $article['title'] . '</a></h3>
+            <h3 class="eb-dev-v"><a href="' . esc_url($article['redirect']) . '" target="_blank">' . esc_html($article['title']) . '</a></h3>
             </div>
             <div class="news-content-container">
-              <h3 class="eb-dev-nv"><a href="' . $article['redirect'] . '" target="_blank">' . $article['title'] . '</a></h3>
+              <h3 class="eb-dev-nv"><a href="' . esc_url($article['redirect']) . '" target="_blank">' . esc_html($article['title']) . '</a></h3>
               ' . wpautop($article['content']) . '
               ' . $footer . '            
             </div>
@@ -1247,6 +1265,10 @@ class Core extends Component
   public function getAdEditorUI()
   {
     $ad = get_post(intval($_GET['id']));
+    if (!($ad instanceof WP_Post)) {
+      return;
+    }
+
     $ad->meta = WordPress::getAccessiblePostMeta($ad->ID);
     $date = get_post_meta($ad->ID, 'dates')[0];
     // Check for authorship, return if not owner
@@ -1257,7 +1279,17 @@ class Core extends Component
     // Save the ad and override the content if given
     $message = '';
     if (isset($_POST['saveOnly'])) {
-      $content = strip_tags($_POST['ad-editor'], '<strong><a><br>');
+      // Verify the form nonce before saving anything
+      if (!isset($_POST['_wpnonce']) || wp_verify_nonce($_POST['_wpnonce'], 'lbwp_selection_ad_editor') === false) {
+        return;
+      }
+
+      // Keep only the allowed tags and strip dangerous attributes (js hrefs, handlers)
+      $content = wp_kses(strip_tags($_POST['ad-editor'], '<strong><a><br>'), array(
+        'strong' => array(),
+        'a' => array('href' => array(), 'target' => array(), 'rel' => array()),
+        'br' => array(),
+      ));
       $ad->post_content = $content;
 
       $errors = array();
@@ -1297,7 +1329,7 @@ class Core extends Component
 
     echo '
       <a href="/mein-konto/bookings/" class="top-link">Zurück zu den Anzeigen</a>
-      <h2>Anzeige für ' . $date . ' bearbeiten</h2>
+      <h2>Anzeige für ' . esc_html($date) . ' bearbeiten</h2>
       ' . $message . '
       <p>
         Mit diesem Formular können Sie Ihre Textanzeige selbst erfassen. Sie erscheint im Email-Newsletter und auf der Webseite.
@@ -1312,10 +1344,11 @@ class Core extends Component
         <li>Die Anzeige kann nur einen Link enthalten</li>
       </ul>
       <form method="post">
-        <textarea id="ad-editor" name="ad-editor">' . $ad->post_content . '</textarea>
+        ' . wp_nonce_field('lbwp_selection_ad_editor', '_wpnonce', true, false) . '
+        <textarea id="ad-editor" name="ad-editor">' . esc_textarea($ad->post_content) . '</textarea>
         <label>
           <span>Text für Twitter (max. 280 Zeichen)</span>
-          <textarea name="twitter-text">' . $ad->meta['twitter-text'] . '</textarea>
+          <textarea name="twitter-text">' . esc_textarea($ad->meta['twitter-text']) . '</textarea>
         </label>
         <label>
           <span>Ziel-Link für Twitter</span>
@@ -1477,14 +1510,25 @@ class Core extends Component
   public function printNewsItemHtml($id)
   {
     $url = get_post_meta($id, 'url', true);
+    if (!is_string($url)) {
+      $url = '';
+    }
+
+    // Only redirect to absolute http(s) sources or same-host relative paths
+    $isExternalUrl = preg_match('#^https?://#i', $url) === 1;
+    $isRelativePath = strlen($url) > 1 && $url[0] === '/' && $url[1] !== '/';
+    if (!$isExternalUrl && !$isRelativePath) {
+      wp_die('', 400);
+    }
+
     // Attach our tracking parameters
     if (isset($this->config['utmSource']))
       $url = Strings::attachParam('utm_source', $this->config['utmSource'], $url);
     if (isset($this->config['utmCampaign']))
-    $url = Strings::attachParam('utm_campaign', $this->config['utmCampaign'], $url);
+      $url = Strings::attachParam('utm_campaign', $this->config['utmCampaign'], $url);
 
     // For now, just redirect to the source with those params
-    header('Location: ' . $url, null,302);
+    header('Location: ' . esc_url_raw($url), null, 302);
     exit;
   }
 

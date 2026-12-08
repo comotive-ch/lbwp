@@ -258,8 +258,10 @@ class OpenIDConnectClient
 
     // Do a preemptive check to see if the provider has thrown an error from a previous redirect
     if (isset($_REQUEST['error'])) {
-      $desc = isset($_REQUEST['error_description']) ? ' Description: ' . $_REQUEST['error_description'] : '';
-      throw new OpenIDConnectClientException('Error: ' . $_REQUEST['error'] .$desc);
+      // Sanitize, callers might echo the exception message into html
+      $error = sanitize_text_field(wp_unslash($_REQUEST['error']));
+      $desc = isset($_REQUEST['error_description']) ? ' Description: ' . sanitize_text_field(wp_unslash($_REQUEST['error_description'])) : '';
+      throw new OpenIDConnectClientException('Error: ' . $error .$desc);
     }
 
     // If we have an authorization code then proceed to request a token

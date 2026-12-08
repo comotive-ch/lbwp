@@ -48,10 +48,18 @@ class Scraper
   }
 
   /**
-   * Fetches the HTML content of the remote website.
+   * Fetches the HTML content of the remote website. Only validated public
+   * http(s) urls are fetched, internal/metadata targets are blocked.
+   * @return void
    */
   private function fetchHtml()
   {
+    // Block non-http(s) schemes as well as urls resolving to private/reserved IPs
+    if (!wp_http_validate_url($this->url)) {
+      $this->html = '';
+      return;
+    }
+
     // Do this with curl and use a common user agent
     $ch = curl_init();
     curl_setopt($ch, CURLOPT_URL, $this->url);
@@ -61,14 +69,26 @@ class Scraper
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
     curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 1);
     curl_setopt($ch, CURLOPT_TIMEOUT, 15);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
     curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:134.0) Gecko/20100101 Firefox/134.0');
     $this->html = curl_exec($ch);
     curl_close($ch);
 
-    // If curl fails, try file_get_contents
+    // If curl fails, try file_get_contents (with the same validation and ssl settings)
     if (empty($this->html) && preg_match('#^https?://#i', $this->url)) {
-      $this->html = file_get_contents($this->url);
+      $context = stream_context_create([
+        'http' => [
+          'timeout' => 15,
+          'follow_location' => 1,
+          'max_redirects' => 10,
+        ],
+        'ssl' => [
+          'verify_peer' => true,
+          'verify_peer_name' => true,
+        ],
+      ]);
+      $this->html = @file_get_contents($this->url, false, $context);
     }
   }
 

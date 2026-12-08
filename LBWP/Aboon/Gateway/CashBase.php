@@ -60,7 +60,8 @@ abstract class CashBase extends \WC_Payment_Gateway
   public function maybeDisableMethod($gateways)
   {
     if (isset($gateways[$this->id]) && $this->loggedin) {
-      if (!current_user_can('manage_woocommerce') && !current_user_can('administator')) {
+      // Intended: only admins and shop managers may use this gateway when restricted
+      if (!current_user_can('manage_woocommerce') && !current_user_can('administrator')) {
         unset($gateways[$this->id]);
       }
     }

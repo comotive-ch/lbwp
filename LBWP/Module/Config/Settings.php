@@ -571,7 +571,7 @@ class Settings extends \LBWP\Module\Base
     // Add the page dropdown options
     foreach (get_pages() as $page) {
       $selected = selected($value, $page->ID, false);
-      $field .= '<option value="' . $page->ID . '" ' . $selected . '">' . $page->post_title . '</option>';
+      $field .= '<option value="' . $page->ID . '" ' . $selected . '>' . esc_html($page->post_title) . '</option>';
     }
 
     // Close the option field

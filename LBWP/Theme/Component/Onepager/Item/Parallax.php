@@ -37,7 +37,7 @@ class Parallax extends Base
     if ($thumbId > 0) {
       $description = get_post($thumbId)->post_excerpt;
       if (strlen($description) > 0) {
-        $caption = '<figcaption>' . $description . '</figcaption>';
+        $caption = '<figcaption>' . esc_html($description) . '</figcaption>';
       }
     }
 

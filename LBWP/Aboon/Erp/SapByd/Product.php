@@ -525,9 +525,8 @@ abstract class Product extends ProductBase
    */
   public function runInventoryTrigger() : array
   {
-    $data = array_merge($_GET, $_POST);
-    $data['inputBody'] = file_get_contents('php://input');
-    // And import or sync the provided product
+    // Not implemented yet: keep the stub free of any request data, the base
+    // implementation must not read $_GET for this ERP provider
     return array('success' => 'not implemented yet');
   }
 

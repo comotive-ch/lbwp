@@ -113,16 +113,17 @@ class DataDisplay
     }
     return '
       <ul class="subsubsub">
-        <li><a href="?page=' . esc_attr($_GET['page']) . '&table=' . intval($_GET['table']) . '&flushtable" onclick="return confirm(\'Tabelle wirklich leeren?\')">Tabelle leeren</a></li>
-        <li> | <a href="?page=' . esc_attr($_GET['page']) . '&table=' . intval($_GET['table']) . '&deletetable" onclick="return confirm(\'Tabelle wirklich löschen?\')">Tabelle löschen</a></li>
+        <li><a href="?page=' . esc_attr($_GET['page']) . '&table=' . intval($_GET['table']) . '&flushtable&_wpnonce=' . wp_create_nonce('lbwp_data_table_actions') . '" onclick="return confirm(\'Tabelle wirklich leeren?\')">Tabelle leeren</a></li>
+        <li> | <a href="?page=' . esc_attr($_GET['page']) . '&table=' . intval($_GET['table']) . '&deletetable&_wpnonce=' . wp_create_nonce('lbwp_data_table_actions') . '" onclick="return confirm(\'Tabelle wirklich löschen?\')">Tabelle löschen</a></li>
         <li> | <a href="#export-csv-utf8" class="export" data-type="csv" data-encoding="utf8">Export als CSV (UTF-8)</a></li>
         <li> | <a href="#export-csv-iso" class="export" data-type="csv" data-encoding="iso">Export als CSV (für Excel)</a></li>
         <li> | <a href="#export-excel-iso" class="export" data-type="excel" data-encoding="iso">Export als Excel-Datei</a></li>
-        <li> | <a href="?page=' . esc_attr($_GET['page']) . '&table=' . intval($_GET['table']) . '&newrow">Neuen Datensatz anfügen</a></li>
+        <li> | <a href="?page=' . esc_attr($_GET['page']) . '&table=' . intval($_GET['table']) . '&newrow&_wpnonce=' . wp_create_nonce('lbwp_data_table_actions') . '">Neuen Datensatz anfügen</a></li>
         ' . $additional . '
       </ul>
       <form class="privacy-settings" style="display:none;clear:both;" method="post" action="' . esc_attr($_SERVER['REQUEST_URI']) . '">
-        <p>Daten dieser Tabelle automatisch <input type="text" name="privacyDeleteAfter" style="width:50px;" value="' . $table['privacy-delete-after'] . '" /> Tage nach letzter Änderung löschen.</p>
+        ' . wp_nonce_field('lbwp_data_table_actions', '_wpnonce', true, false) . '
+        <p>Daten dieser Tabelle automatisch <input type="text" name="privacyDeleteAfter" style="width:50px;" value="' . esc_attr($table['privacy-delete-after']) . '" /> Tage nach letzter Änderung löschen.</p>
         <input type="submit" class="button-primary" name="savePrivacyDeleteAfter" value="Speichern" /> 
         <input type="button" class="button-secondary close-privacy-settings" value="Abbrechen" />
       </form>
@@ -217,7 +218,7 @@ class DataDisplay
       // Add the actual data
       foreach ($row as $key => $value) {
         $html .= '
-          <td class="' . $key . '" data-key="' . $key . '" data-value="' . esc_attr($value) . '">
+          <td class="' . esc_attr($key) . '" data-key="' . esc_attr($key) . '" data-value="' . esc_attr($value) . '">
             <p>' . $this->prepareValue($value) . '</p>
           </td>';
       }
@@ -341,9 +342,9 @@ class DataDisplay
         $html .= '<tr>';
         foreach ($columnInfo as $key => $info) {
           if ($key == 'subscribe-link') {
-            $html .= '<td><a href="' . $row[$key] . '" target="_blank">Anmelden</a></td>';
+            $html .= '<td><a href="' . esc_url($row[$key]) . '" target="_blank">Anmelden</a></td>';
           } else {
-            $html .= '<td>' . $row[$key] . '</td>';
+            $html .= '<td>' . esc_html($row[$key]) . '</td>';
           }
         }
         $html .= '</tr>';
@@ -488,6 +489,7 @@ class DataDisplay
 
     // Javascript to edit and remove rows
     $html .= '
+      <script type="text/javascript">var lbwpDataTableNonce = \'' . wp_create_nonce('lbwp_data_table_row_edit') . '\';</script>
       <script type="text/javascript" src="' . $path . '/js/data-table-backend.js?v=' . LbwpCore::REVISION . '"></script>
       <script type="text/javascript" src="' . $path . '/js/chosen/chosen.jquery.min.js"></script>
       <script type="text/javascript" src="' . $path . '/js/chosen/chosen.sortable.jquery.js"></script>
@@ -539,7 +541,7 @@ class DataDisplay
       $value = strval($value);
     }
     $value = Strings::chopString($value, 200, false);
-    $value = nl2br(strip_tags($value));
+    $value = nl2br(esc_html(strip_tags($value)));
     return $value;
   }
 
@@ -604,10 +606,18 @@ class DataDisplay
    */
   protected function runController($formId, $name, $columns, $data, $eventId = 0, $fields)
   {
+    // Destructive table actions require the cap and the nonce of the options links
+    if (isset($_GET['newrow']) || isset($_GET['flushtable']) || isset($_GET['deletetable']) || isset($_POST['savePrivacyDeleteAfter'])) {
+      if (!current_user_can('edit_post', $formId) || !isset($_REQUEST['_wpnonce'])
+        || wp_verify_nonce($_REQUEST['_wpnonce'], 'lbwp_data_table_actions') === false) {
+        return;
+      }
+    }
+
     // Export the data
     if (isset($_POST['export'])) {
       if ($_POST['export'] == 'csv' && $_POST['type'] == 'utf8') {
-        $this->sendCsv($name, $columns, $data, false, $formId, $eventId, $fields, false);
+        $this->sendCsv($name, $columns, $data, false, $formId, $eventId, $fields, true);
       }
       if ($_POST['export'] == 'csv' && $_POST['type'] == 'iso') {
         $this->sendCsv($name, $columns, $data, true, $formId, $eventId, $fields, true);
@@ -631,28 +641,28 @@ class DataDisplay
 
     if (isset($_GET['newrow'])) {
       $this->backend->addEmptyTableEntry($formId, $eventId);
-      header('location: ?page=' . $_GET['page'] . '&table=' . $_GET['table']);
+      header('location: ?page=' . rawurlencode(sanitize_key($_GET['page'] ?? '')) . '&table=' . intval($_GET['table'] ?? 0));
       exit;
     }
 
     // Flush the data table and redirect
     if (isset($_GET['flushtable'])) {
       $this->backend->flushTable($formId, $eventId);
-      header('location: ?page=' . $_GET['page'] . '&table=' . $_GET['table']);
+      header('location: ?page=' . rawurlencode(sanitize_key($_GET['page'] ?? '')) . '&table=' . intval($_GET['table'] ?? 0));
       exit;
     }
 
     // Flush the data table and redirect
     if (isset($_GET['deletetable'])) {
       $this->backend->deleteTable($formId, $eventId);
-      header('location: ?page=' . $_GET['page']);
+      header('location: ?page=' . rawurlencode(sanitize_key($_GET['page'] ?? '')));
       exit;
     }
 
     // Save the privacy settings
     if (isset($_POST['savePrivacyDeleteAfter'])) {
       $this->backend->savePrivacyDeleteAfter($formId);
-      header('location: ?page=' . $_GET['page'] . '&table=' . $_GET['table']);
+      header('location: ?page=' . rawurlencode(sanitize_key($_GET['page'] ?? '')) . '&table=' . intval($_GET['table'] ?? 0));
       exit;
     }
 

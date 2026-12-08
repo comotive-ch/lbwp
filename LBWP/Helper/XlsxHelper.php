@@ -126,8 +126,15 @@ class XlsxHelper
     $result = false;
     $file = $_FILES[$pointer];
     if ($file['error'] == 0 && is_readable($file['tmp_name'])) {
+      $fileName = sanitize_file_name(basename($file['name']));
+      // Only spreadsheet files may be moved into the upload folder
+      $extension = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+      if (!in_array($extension, ['xlsx', 'xls', 'csv', 'ods'], true)) {
+        return false;
+      }
+
       $folder = File::getNewUploadFolder();
-      $result = $folder . sanitize_file_name(basename($file['name']));
+      $result = $folder . $fileName;
       move_uploaded_file($file['tmp_name'], $result);
     }
 

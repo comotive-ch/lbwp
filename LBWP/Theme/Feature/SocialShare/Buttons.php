@@ -221,6 +221,7 @@ class Buttons
       <div class="wrap">
         <h2>Einstellungen › Social Buttons</h2>
         <form action="options-general.php?page=social-buttons&action=save" method="post">
+          ' . wp_nonce_field('lbwp_social_share_settings', '_wpnonce', true, false) . '
           <p>Sie können mit der Checkbox entscheiden, welche Buttons angezeigt werden. Mit der Maus können sie die Buttons durch ziehen sortieren.</p>
           ' . $this->getOrderSetting() . '
           <p>Entscheiden Sie hier, wie und wo die Buttons eingebunden werden.</p>
@@ -309,11 +310,18 @@ class Buttons
    */
   protected function saveSettingsPage()
   {
-    // Rebuild the order array
+    // Only admins with the right capability and a valid nonce may save the settings
+    if (!current_user_can('manage_options')
+      || !isset($_REQUEST['_wpnonce'])
+      || wp_verify_nonce(sanitize_text_field(wp_unslash($_REQUEST['_wpnonce'])), 'lbwp_social_share_settings') === false) {
+      wp_die(__('Keine Berechtigung.', 'lbwp'), 403);
+    }
+
+    // Rebuild the order array, only known button keys are accepted
     $config = array();
     unset($this->config['order']);
     foreach ($_POST['order'] as $key => $value) {
-      if ($value == 1) {
+      if ($value == 1 && isset($this->config['buttons'][$key])) {
         $config['order'][] = $key;
       }
     }

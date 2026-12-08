@@ -246,7 +246,7 @@ class Shortcode extends Base
    */
   protected function getTaxonomyDropdownHtml($taxonomy, $terms)
   {
-    $html = '<select name="terms[' . $taxonomy . '][]" class="event-autosubmit filter-' . $taxonomy . '">';
+    $html = '<select name="terms[' . esc_attr($taxonomy) . '][]" class="event-autosubmit filter-' . esc_attr($taxonomy) . '">';
     $terms = ArrayManipulation::forceArray($terms);
     $allTerms = get_terms($taxonomy, array());
 
@@ -256,7 +256,7 @@ class Shortcode extends Base
     // Add all the options, and preselect with current terms
     foreach ($allTerms as $term) {
       $selected = (in_array($term->slug, $terms)) ? ' selected="selected"' : '';
-      $html .= '<option value="' . $term->slug . '"' . $selected . '>' . $term->name . '</option>' . PHP_EOL;
+      $html .= '<option value="' . esc_attr($term->slug) . '"' . $selected . '>' . esc_html($term->name) . '</option>' . PHP_EOL;
     }
 
     // Close the select and return
@@ -417,11 +417,11 @@ class Shortcode extends Base
         '{start-time}' => date_i18n($config['time_format'], $event->startTime),
         '{end-date}' => date_i18n($config['date_format'], $event->endTime),
         '{end-time}' => date_i18n($config['time_format'], $event->endTime),
-        '{event-category}' => WordPress::getFirstTermName($event->ID, EventType::EVENT_TAXONOMY),
-        '{event-link}' => get_permalink($event->ID),
-        '{event-title}' => apply_filters('the_title', $event->post_title),
-        '{event-short-description}' => wpautop($event->post_excerpt),
-        '{event-location}' => strlen($event->location) > 0 ? '<p class="location">' . $event->location . '</p>' : ''
+        '{event-category}' => esc_html(WordPress::getFirstTermName($event->ID, EventType::EVENT_TAXONOMY)),
+        '{event-link}' => esc_url(get_permalink($event->ID)),
+        '{event-title}' => esc_html(apply_filters('the_title', $event->post_title)),
+        '{event-short-description}' => wpautop(wp_kses_post($event->post_excerpt)),
+        '{event-location}' => strlen($event->location) > 0 ? '<p class="location">' . esc_html($event->location) . '</p>' : ''
       );
 
       // Remove times, if midnight (means that no time was set)

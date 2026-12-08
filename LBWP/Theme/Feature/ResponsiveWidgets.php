@@ -100,6 +100,13 @@ class ResponsiveWidgets
    */
   public function saveWidget()
   {
+    // Same authorization as core's save-widget handler: widgets nonce and capability
+    if (!isset($_POST['savewidgets'])
+      || wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['savewidgets'])), 'save-sidebar-widgets') === false
+      || !current_user_can('edit_theme_options')) {
+      return;
+    }
+
     if (isset($_POST['widget-id'])) {
       $widgetId = $_POST['widget-id'];
 

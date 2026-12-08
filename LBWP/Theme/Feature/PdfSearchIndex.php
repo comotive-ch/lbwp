@@ -115,7 +115,8 @@ class PdfSearchIndex
   }
 
   /**
-   * Writes the text directly to post_content to avoid save_post hooks and kses filtering
+   * Writes the text directly to post_content to avoid save_post hooks, stray html from the
+   * extracted pdf text is neutralized with kses before storing
    * @param int $attachmentId the attachment id
    * @param string $text the extracted text
    * @return void
@@ -123,7 +124,7 @@ class PdfSearchIndex
   protected function saveContent($attachmentId, $text)
   {
     $db = WordPress::getDb();
-    $db->update($db->posts, ['post_content' => $text], ['ID' => $attachmentId]);
+    $db->update($db->posts, ['post_content' => wp_kses_post($text)], ['ID' => $attachmentId]);
     clean_post_cache($attachmentId);
   }
 

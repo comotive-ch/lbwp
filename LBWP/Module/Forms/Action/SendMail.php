@@ -266,7 +266,30 @@ class SendMail extends Base
     $this->appendMailBody($data, $mail, $replyTo, $skipEmpty);
 
     // Maybe the anhang is available trough another field
+    $isFieldAttachment = Strings::contains((string) $this->params['anhang'], 'field:');
     $this->params['anhang'] = $this->getFieldContent($data, $this->params['anhang']);
+    // Attachments from submitted field values may only come from the site's own host or from
+    // hosts whitelisted via LBWP_FORMS_MAIL_ATTACHMENT_HOSTS (array or comma separated string,
+    // e.g. the CDN bucket host for sites whose uploads live on S3/Exoscale)
+    if ($isFieldAttachment && is_string($this->params['anhang']) && strlen($this->params['anhang']) > 0) {
+      $attachmentHost = strtolower((string) wp_parse_url($this->params['anhang'], PHP_URL_HOST));
+      $allowedHosts = [strtolower((string) wp_parse_url(WP_SITEURL, PHP_URL_HOST))];
+      if (defined('LBWP_FORMS_MAIL_ATTACHMENT_HOSTS')) {
+        $extraHosts = LBWP_FORMS_MAIL_ATTACHMENT_HOSTS;
+        if (!is_array($extraHosts)) {
+          $extraHosts = explode(',', (string) $extraHosts);
+        }
+        foreach ($extraHosts as $extraHost) {
+          $extraHost = strtolower(trim((string) $extraHost));
+          if ($extraHost !== '') {
+            $allowedHosts[] = $extraHost;
+          }
+        }
+      }
+      if ($attachmentHost === '' || !in_array($attachmentHost, $allowedHosts, true)) {
+        $this->params['anhang'] = '';
+      }
+    }
     // Add attachment, if needed
     if (isset($this->params['anhang']) && Strings::checkURL($this->params['anhang'])) {
       $tempPath = tempnam(sys_get_temp_dir(), 'Sma');
@@ -420,9 +443,9 @@ class SendMail extends Base
 
       // Add all fields, if given seperately
       foreach ($data as $field) {
-        $email['heading'] = str_replace('{' . $field['id'] . '}', $field['value'], $email['heading']);
-        $this->content = str_replace('{' . $field['id'] . '}', $field['value'], $this->content);
-        $email['greeting'] = str_replace('{' . $field['id'] . '}', $field['value'], $email['greeting']);
+        $email['heading'] = str_replace('{' . $field['id'] . '}', esc_html($field['value']), $email['heading']);
+        $this->content = str_replace('{' . $field['id'] . '}', esc_html($field['value']), $this->content);
+        $email['greeting'] = str_replace('{' . $field['id'] . '}', esc_html($field['value']), $email['greeting']);
       }
       $email['content'] = $this->content;
     }
@@ -563,10 +586,10 @@ class SendMail extends Base
 
         // Depending on template, fill in the variables
         if (strlen($field['name']) == 0 && isset($template['rows_no_name'])) {
-          $row = str_replace('{value}', $value, $template['rows_no_name']);
+          $row = str_replace('{value}', esc_html($value), $template['rows_no_name']);
         } else {
-          $row = str_replace('{name}', $field['name'], $template['rows']);
-          $row = str_replace('{value}', $value, $row);
+          $row = str_replace('{name}', esc_html($field['name']), $template['rows']);
+          $row = str_replace('{value}', esc_html($value), $row);
         }
         $table .= $row;
       }

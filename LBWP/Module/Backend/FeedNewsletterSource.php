@@ -227,17 +227,21 @@ class FeedNewsletterSource extends BaseSingleton
   public function saveFeedSources($item)
   {
     $feeds = array();
-    $items = count($_POST['newsletterFeedSourcesNames']);
+    $names = isset($_POST['newsletterFeedSourcesNames']) && is_array($_POST['newsletterFeedSourcesNames']) ? $_POST['newsletterFeedSourcesNames'] : array();
+    $urls = isset($_POST['newsletterFeedSourcesUrls']) && is_array($_POST['newsletterFeedSourcesUrls']) ? $_POST['newsletterFeedSourcesUrls'] : array();
+    $slugs = isset($_POST['newsletterFeedSourcesSlugs']) && is_array($_POST['newsletterFeedSourcesSlugs']) ? $_POST['newsletterFeedSourcesSlugs'] : array();
 
-    for ($i = 0; $i < $items; $i++) {
-      if (strlen($_POST['newsletterFeedSourcesUrls'][$i]) > 0 && strlen($_POST['newsletterFeedSourcesNames'][$i]) > 0) {
+    for ($i = 0; $i < count($names); $i++) {
+      // The values flow into newsletter editor section keys and titles, sanitize them on save
+      $name = sanitize_text_field((string) ($names[$i] ?? ''));
+      $url = esc_url_raw((string) ($urls[$i] ?? ''));
+      $slug = sanitize_title((string) ($slugs[$i] ?? ''));
+
+      if (strlen($url) > 0 && strlen($name) > 0) {
         $feeds[] = array(
-          'name' => $_POST['newsletterFeedSourcesNames'][$i],
-          'url' => $_POST['newsletterFeedSourcesUrls'][$i],
-          'slug' => $this->createFeedSlug(
-            $_POST['newsletterFeedSourcesSlugs'][$i],
-            $_POST['newsletterFeedSourcesNames'][$i]
-          ),
+          'name' => $name,
+          'url' => $url,
+          'slug' => $this->createFeedSlug($slug, $name),
         );
       }
     }

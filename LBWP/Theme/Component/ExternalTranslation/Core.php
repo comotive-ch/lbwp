@@ -117,8 +117,13 @@ abstract class Core extends BaseComponent
    */
   public function printConfigJsonObject()
   {
+    // Only expose what the backend script consumes, never the service credentials
+    $config = array(
+      'texts' => $this->config['texts'],
+      'translationNonce' => wp_create_nonce('lbwp_external_translation'),
+    );
     echo '<script type="text/javascript">
-      var LbwpExternalTranslationConfig = ' . json_encode($this->config) . ';
+      var LbwpExternalTranslationConfig = ' . json_encode($config, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) . ';
     </script>';
   }
 
@@ -141,7 +146,12 @@ abstract class Core extends BaseComponent
   {
     // On requesting a translation to a specific language
     if (isset($_GET['extReqTranslation']) && strlen($_GET['extReqTranslation']) == 2 && $_GET['post'] > 0) {
-      $this->createPostTranslation(intval($_GET['post']), $_GET['extReqTranslation']);
+      $postId = intval($_GET['post']);
+      // Only users allowed to edit the source post may request a translation
+      if (current_user_can('edit_post', $postId) && isset($_GET['_wpnonce'])
+        && wp_verify_nonce($_GET['_wpnonce'], 'lbwp_external_translation') !== false) {
+        $this->createPostTranslation($postId, $_GET['extReqTranslation']);
+      }
     }
   }
 

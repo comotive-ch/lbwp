@@ -8,6 +8,7 @@ use LBWP\Util\File;
 use LBWP\Util\Strings;
 use LBWP\Core as LbwpCore;
 use LBWP\Module\Backend\S3Upload;
+use WP_Post;
 
 /**
  * Allow to make multi column layouts with specified break html tags
@@ -56,6 +57,11 @@ class PrintToPdf
   protected function __construct($options)
   {
     $this->options = ArrayManipulation::deepMerge($this->options, $options);
+    // Prefer the key from wp-config (DOCRAPTOR_API_KEY), the hardcoded one is a legacy fallback
+    // TODO: Rotate this key in the DocRaptor account and remove the fallback once DOCRAPTOR_API_KEY is set everywhere.
+    if (defined('DOCRAPTOR_API_KEY') && strlen(DOCRAPTOR_API_KEY) > 0) {
+      $this->options['apiKey'] = DOCRAPTOR_API_KEY;
+    }
     $version = $this->options['libraryVersion'];
 
     // Include the doc raptor autoloader to gain access to the classes
@@ -73,8 +79,16 @@ class PrintToPdf
   public function listenForPdfParam()
   {
     if (isset($_GET['print-to-pdf']) && intval($_GET['print-to-pdf']) > 0 && !$this->isBlacklisted() && !is_404()) {
+      $postId = intval($_GET['print-to-pdf']);
+      // Only published posts, or unpublished ones for users allowed to edit them
+      $post = get_post($postId);
+      if (!($post instanceof WP_Post)
+        || ($post->post_status !== 'publish' && !current_user_can('edit_post', $postId))) {
+        return;
+      }
+
       $filename = isset($_GET['filename']) ? sanitize_title($_GET['filename']) : '';
-      $this->generatePostPdf(intval($_GET['print-to-pdf']), $filename);
+      $this->generatePostPdf($postId, $filename);
     }
   }
 

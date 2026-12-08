@@ -31,7 +31,7 @@ var LbwpSortableTypes = {
 			var button = jQuery(this);
 			var packages = [], pack = [];
 			var confirmedPackages = 0, sentPackages = 0;
-			var data = { 'action' : 'save_post_type_order' };
+			var data = { 'action' : 'save_post_type_order', 'nonce' : lbwpSortableTypesData.nonce };
 			button.text(LbwpSortableTypes.textIsSaving);
 
 			jQuery('.attachments li').each(function() {

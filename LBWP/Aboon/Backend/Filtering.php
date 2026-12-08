@@ -66,7 +66,8 @@ class Filtering extends Component
   {
     if ($column == 'tag-names') {
       global $post;
-      echo implode(', ', WordPress::getTermFieldList($post->ID, self::TAX_SUBS_CAT, 'name'));
+      $termNames = array_map('esc_html', WordPress::getTermFieldList($post->ID, self::TAX_SUBS_CAT, 'name'));
+      echo implode(', ', $termNames);
     }
   }
 }

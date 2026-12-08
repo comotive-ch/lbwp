@@ -29,7 +29,6 @@ abstract class Customer extends Component
    */
   public function init()
   {
-    add_action('rest_api_init', array($this, 'registerApiEndpoints'));
     add_action('cron_job_manual_aboon_erp_customer_register_full_sync', array($this, 'registerFullSync'));
     add_action('cron_job_aboon_erp_customer_sync_page', array($this, 'runBulkImportCron'));
     add_action('cron_job_aboon_customer_sync_process_queue', array($this, 'processCustomerQueue'));
@@ -125,19 +124,6 @@ abstract class Customer extends Component
     if (count($table->getRows()) > 0) {
       $this->registerProcessQueueJob();
     }
-  }
-
-  /**
-   * Register the api trigger endpoint
-   */
-  public function registerApiEndpoints()
-  {
-    // TODO: This endpoint receives ERP webhook triggers. Review whether authentication should be added.
-    register_rest_route('aboon/erp/customer', 'trigger', array(
-      'methods' => \WP_REST_Server::ALLMETHODS,
-      'callback' => array($this, 'queueExternalTrigger'),
-      'permission_callback' => '__return_true',
-    ));
   }
 
   /**

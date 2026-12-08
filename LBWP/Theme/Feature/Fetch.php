@@ -29,10 +29,13 @@ class Fetch
    */
   public static function getContent($url = '', $ignore404 = false, $useProxy = false)
   {
+    // The cookie jar goes into a temp file, never into the working directory
+    $cookieJar = tempnam(get_temp_dir(), 'lbwp-cookie-');
     // The URL is set, try to get the contents with curl so we get HTTP Status too
     $options = array(
       CURLOPT_RETURNTRANSFER => true,
-      CURLOPT_SSL_VERIFYPEER => false, // do not verify ssl certificates (fails if they are self-signed)
+      CURLOPT_SSL_VERIFYPEER => true, // verify certificates, the fetched content is included on every page load
+      CURLOPT_SSL_VERIFYHOST => 2,
       CURLOPT_SSLVERSION => 6,
       CURLOPT_HEADER => false,
       CURLOPT_FOLLOWLOCATION => true,
@@ -42,14 +45,20 @@ class Fetch
       CURLOPT_CONNECTTIMEOUT => 30,
       CURLOPT_TIMEOUT => 30,
       CURLOPT_MAXREDIRS => 10,
-      CURLOPT_COOKIEJAR => 'tempCookie',
+      CURLOPT_COOKIEJAR => $cookieJar,
     );
 
-    // If required, go via the comotive proxy
+    // If required, go via the comotive proxy, the url is overridable via LBWP_SQUID_PROXY_URL
     if ($useProxy) {
-      $options[CURLOPT_PROXY] = 'http://194.182.165.126';
-      $options[CURLOPT_PROXYPORT] = '3128';
-      $options[CURLOPT_PROXYUSERPWD] = LBWP_SQUID_PROXY_AUTH;
+      if (defined('LBWP_SQUID_PROXY_URL')) {
+        $options[CURLOPT_PROXY] = LBWP_SQUID_PROXY_URL;
+      } else {
+        $options[CURLOPT_PROXY] = 'http://194.182.165.126';
+        $options[CURLOPT_PROXYPORT] = '3128';
+      }
+      if (defined('LBWP_SQUID_PROXY_AUTH')) {
+        $options[CURLOPT_PROXYUSERPWD] = LBWP_SQUID_PROXY_AUTH;
+      }
     }
 
     // Use basic auth if requested
@@ -63,6 +72,7 @@ class Fetch
     $content = curl_exec($res);
     $http_status = curl_getinfo($res, CURLINFO_HTTP_CODE);
     curl_close($res);
+    @unlink($cookieJar);
 
     // Check if there is some content, if not, exit immediately
     if (strlen($content) <= 1) {
@@ -85,6 +95,17 @@ class Fetch
 
     // If we come here, return the content
     return $content;
+  }
+
+  /**
+   * Remote html is later run through eval to execute the PHP snippets the theme filters add
+   * (wp_head, body_class, …), so PHP tags coming from the remote source must never survive
+   * @param string $content the fetched remote html
+   * @return string the html with every php opening tag turned into text
+   */
+  public static function neutralizePhpTags(string $content): string
+  {
+    return str_replace('<?', '&lt;?', $content);
   }
 
   /**

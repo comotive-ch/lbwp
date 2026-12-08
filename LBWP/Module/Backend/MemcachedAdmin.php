@@ -350,18 +350,22 @@ class MemcachedAdmin extends \LBWP\Module\Base
   public function adminForm()
   {
     $message = '';
+    // Destructive cache actions require a valid nonce on top of the page capability
+    $hasValidNonce = isset($_POST['_wpnonce'])
+      && wp_verify_nonce($_POST['_wpnonce'], 'lbwp_memcached_admin') !== false;
+
     // Do a flush
-    if (isset($_POST['doFlushTotal'])) {
+    if ($hasValidNonce && isset($_POST['doFlushTotal'])) {
       $message = $this->flushCache();
     }
-    if (isset($_POST['doFlushHtml'])) {
+    if ($hasValidNonce && isset($_POST['doFlushHtml'])) {
       $message = $this->flushCache(self::HTML_CACHE_PREFIX);
     }
-    if (isset($_POST['doFlushOptions'])) {
+    if ($hasValidNonce && isset($_POST['doFlushOptions'])) {
       wp_cache_delete('option_alloptions');
       $message = $this->flushCache('options_');
     }
-    if (isset($_POST['doBreakWoocommerceSuicideLoop'])) {
+    if ($hasValidNonce && isset($_POST['doBreakWoocommerceSuicideLoop'])) {
       $message = $this->breakWoocommerceSuicide();
     }
 
@@ -372,8 +376,8 @@ class MemcachedAdmin extends \LBWP\Module\Base
     foreach ($versions as $version) {
       $versionHtml .= '
         <tr>
-          <td><strong>' . $version->option_name . '</strong></td>
-          <td>' . $version->option_value . '</td>
+          <td><strong>' . esc_html($version->option_name) . '</strong></td>
+          <td>' . esc_html($version->option_value) . '</td>
         </tr>
       ';
     }
@@ -387,6 +391,7 @@ class MemcachedAdmin extends \LBWP\Module\Base
 				  Falls die Seite nicht korrekt angezeigt wird, können sie den Webseiten Cache, oder den kompletten Cache leeren.<br />
 				</p>
 				<form action="' . get_admin_url() . 'tools.php?page=cache-admin" method="post">
+					' . wp_nonce_field('lbwp_memcached_admin', '_wpnonce', true, false) . '
 					<table>
 						<tr>
 							<td><input type="submit" name="doFlushHtml" value="Webseiten Cache leeren" class="button-primary" /></td>
@@ -398,6 +403,7 @@ class MemcachedAdmin extends \LBWP\Module\Base
 				<br>
 				<h2>Weitere Werkzeuge</h2>
 				<form action="' . get_admin_url() . 'tools.php?page=cache-admin" method="post">
+					' . wp_nonce_field('lbwp_memcached_admin', '_wpnonce', true, false) . '
 					<table>
 						<tr>
 							<td><input type="submit" name="doBreakWoocommerceSuicideLoop" value="Offene WooCommerce Actions unterbrechen" class="button-secondary" /></td>

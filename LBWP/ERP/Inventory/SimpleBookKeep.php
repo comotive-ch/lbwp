@@ -38,6 +38,11 @@ class SimpleBookKeep extends ACFBase
   protected function eventuallyExportDirectBookings()
   {
     if (isset($_GET['page']) && isset($_GET['export']) && $_GET['page'] == 'aboon-direct-book') {
+      // The accounting export contains sensitive data, only allow administrators with a valid nonce
+      if (!current_user_can('administrator') || !isset($_GET['_wpnonce']) || wp_verify_nonce($_GET['_wpnonce'], 'aboon_direct_book_export') === false) {
+        return;
+      }
+
       $data = array(
         array('Datum', 'Buchungstext', 'Soll', 'Haben', 'Betrag', 'MwstCode')
       );
@@ -243,7 +248,7 @@ class SimpleBookKeep extends ACFBase
             'class' => '',
             'id' => '',
           ),
-          'message' => '<a href="/wp-admin/edit.php?post_type=' . PimBase::TYPE_SLUG . '&page=aboon-direct-book&export">CSV Export starten</a>',
+          'message' => '<a href="' . wp_nonce_url('/wp-admin/edit.php?post_type=' . PimBase::TYPE_SLUG . '&page=aboon-direct-book&export', 'aboon_direct_book_export') . '">CSV Export starten</a>',
           'new_lines' => 'wpautop',
           'esc_html' => 0,
         ),

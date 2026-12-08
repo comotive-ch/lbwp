@@ -149,7 +149,6 @@ class Rewrite
       // Search for a matching language in the accept string
       foreach ($config as $language => $url) {
         if (Strings::contains($acceptLanguages, $language)) {
-          var_dump($acceptLanguages, $language);
           $choosen = $language; break;
         }
       }
@@ -164,9 +163,15 @@ class Rewrite
    * Usage in a function, to debug what wordpress actually does:
    * add_action('parse_request', array('\LBWP\Helper\Rewrite', 'debugRewriteRules'));
    * @param \WP_Query $wp
+   * @return void
    */
   public static function debugRewriteRules(&$wp)
   {
+    // Debug output of internal rules, never show it to unprivileged visitors
+    if (!current_user_can('manage_options')) {
+      return;
+    }
+
     /** @var \WP_Rewrite $wp_rewrite */
     global $wp_rewrite;
 

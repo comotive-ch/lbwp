@@ -238,6 +238,7 @@ class Addons extends Component
           jQuery(".selectable-addons").on("change", function() {
             var data = {
               action : "changeAddonInCheckout",
+              nonce : "' . wp_create_nonce('lbwp_addons_checkout') . '",
               id : jQuery(this).val(),
               add : jQuery(this).is(":checked")
             };
@@ -260,10 +261,18 @@ class Addons extends Component
   public function changeAddonInCheckout()
   {
     $response = array('success' => false);
-    $productId = intval($_POST['id']);
-    $add = ($_POST['add'] == 'true');
 
-    if ($productId > 0) {
+    // The nopriv handler must verify the nonce of the checkout page that rendered it
+    if (!isset($_POST['nonce']) || wp_verify_nonce($_POST['nonce'], 'lbwp_addons_checkout') === false) {
+      WordPress::sendJsonResponse($response);
+    }
+
+    $productId = intval($_POST['id'] ?? 0);
+    $add = (isset($_POST['add']) && $_POST['add'] == 'true');
+
+    // Only real, purchasable products may be added or removed as addon
+    $product = $productId > 0 ? wc_get_product($productId) : false;
+    if ($product instanceof \WC_Product && $product->is_purchasable()) {
       $instance = WC()->cart;
       if ($add) {
         $instance->add_to_cart($productId, 1);

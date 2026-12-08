@@ -52,6 +52,7 @@ var LbwpExternalTranslation = {
 		jQuery('.request-translation').click(function() {
 			var url = LbwpExternalTranslationConfig.texts.currentUrl;
 			url += '&extReqTranslation=' + jQuery(this).data('language');
+			url += '&_wpnonce=' + LbwpExternalTranslationConfig.translationNonce;
 			// Add a confirmation
 			if (confirm(LbwpExternalTranslationConfig.texts.confirmTranslation)) {
 				document.location.href = url;

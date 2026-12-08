@@ -124,12 +124,14 @@ class Adobe
 
   /**
    * Print the digitalData object for adobe analytics
+   * @param string $html the buffered html to replace the tracker tag in
+   * @return string the html with the replaced tracker object
    */
   public function replaceTrackerObject($html)
   {
     $tracking = '
       <script type="text/javascript">
-        var ' . $this->config['varName'] . ' = ' . json_encode($this->tracker, JSON_FORCE_OBJECT) . ';
+        var ' . $this->config['varName'] . ' = ' . json_encode($this->tracker, JSON_FORCE_OBJECT | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) . ';
       </script>
     ';
 

@@ -52,16 +52,21 @@ class UserFeedback extends ACFBase
    */
   protected function sendFeedback()
   {
+    if (!is_user_logged_in() || !isset($_POST['_wpnonce'])
+      || wp_verify_nonce($_POST['_wpnonce'], 'lbwp_user_feedback') === false) {
+      return;
+    }
+
     // Gather user info in a understandable string
-    $subjectUserInfo = $_POST['user_display_name'] . ', ' . Strings::obfuscate($_POST['user_email'], 3, 10);
-    $userInfo = 'Benutzer: ' . $_POST['user_display_name'] . ' (' . $_POST['user_email'] . ', ID: ' . $_POST['user_id'] . ')';
-    $message = $userInfo . '<br><br>Nachricht: <br>'. nl2br($_POST['main_feedback']) . '<br><br>';
+    $subjectUserInfo = esc_html($_POST['user_display_name']) . ', ' . Strings::obfuscate($_POST['user_email'], 3, 10);
+    $userInfo = 'Benutzer: ' . esc_html($_POST['user_display_name']) . ' (' . esc_html($_POST['user_email']) . ', ID: ' . intval($_POST['user_id']) . ')';
+    $message = $userInfo . '<br><br>Nachricht: <br>'. nl2br(esc_html($_POST['main_feedback'])) . '<br><br>';
     // Remove values as to not show them in debug infos
     unset($_REQUEST['user_display_name'],$_REQUEST['user_email'],$_REQUEST['user_id'],$_REQUEST['main_feedback'],$_REQUEST['lbwpUserFeedback']);
     // Attach debug info
     $message .= 'Debug Infos:<br>';
     foreach ($_REQUEST as $key => $value) {
-      $message .= ' - ' . $key . ': ' . $value . '<br>';
+      $message .= ' - ' . esc_html($key) . ': ' . esc_html(is_array($value) ? wp_json_encode($value) : $value) . '<br>';
     }
 
     // Send with php mails
@@ -74,7 +79,8 @@ class UserFeedback extends ACFBase
       $mail->addBCC($email);
     }
     // Att attachment if given
-    if (isset($_FILES['main_screenshot']) && $_FILES['main_screenshot']['error'] === UPLOAD_ERR_OK) {
+    if (isset($_FILES['main_screenshot']) && $_FILES['main_screenshot']['error'] === UPLOAD_ERR_OK
+      && !File::hasUnsafeUploadExtension($_FILES['main_screenshot']['name'])) {
       $mail->addAttachment($_FILES['main_screenshot']['tmp_name'], $_FILES['main_screenshot']['name']);
     }
 
@@ -139,6 +145,7 @@ class UserFeedback extends ACFBase
                 
         <div class="lbwp-feedback-form__content"> 
           <form class="lbwp-feedback-form__form" action="" method="post" enctype="multipart/form-data">
+            ' . wp_nonce_field('lbwp_user_feedback', '_wpnonce', true, false) . '
             <textarea name="main_feedback" placeholder="Ihre Nachricht"></textarea><br>
             <label class="screenshot-label">
               Screenshot

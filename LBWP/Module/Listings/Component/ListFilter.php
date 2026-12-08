@@ -52,7 +52,7 @@ class ListFilter extends Base
         $selected = selected($list->ID, $_REQUEST['pt-list-filter'], false);
         $html .= '
           <option value="' . $list->ID . '"' . $selected . '>
-            ' . sprintf(__('Liste &laquo;%s&raquo;'), $list->post_title) . '
+            ' . sprintf(__('Liste &laquo;%s&raquo;'), esc_html($list->post_title)) . '
           </option>';
       }
 

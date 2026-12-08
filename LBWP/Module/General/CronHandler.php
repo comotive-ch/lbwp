@@ -698,7 +698,9 @@ class CronHandler extends \LBWP\Module\Base
    * Index content for all posts at once
    */
   public function setSearchContentForAllPosts($postType, $allowedTags){
-    if(!is_user_logged_in() && current_user_can('manage_options') !== true){
+    // A full reindex is heavy, only administrators may trigger it (the previous guard
+    // let any logged-in user through)
+    if (!current_user_can('manage_options')) {
       return;
     }
 

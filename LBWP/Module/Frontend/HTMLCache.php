@@ -55,6 +55,10 @@ class HTMLCache extends \LBWP\Module\Base
    */
   const FEW_SECONDS = 15;
   /**
+   * @var string nonce action for the manual cache invalidation link
+   */
+  const FLUSH_NONCE = 'lbwp_html_cache_flush';
+  /**
    * @var int constant used for ommiting cache for a minute
    */
   const MINUTE = 60;
@@ -88,7 +92,7 @@ class HTMLCache extends \LBWP\Module\Base
    */
   public function initialize()
   {
-    if (!is_admin() || isset($_GET['forceHtmlCache'])) {
+    if (!is_admin()) {
       // break if current page in noCacheSites
       $currentPaths = parse_url(self::$uri);
       $currentPaths = $currentPaths['path'];
@@ -114,8 +118,11 @@ class HTMLCache extends \LBWP\Module\Base
       // Explicitly remove timed cookies
       $this->expireTimedCacheAvoids();
 
-      // manually delete cache for one site
-      if (isset($_GET['htmlCache']) && $_GET['htmlCache'] == 'invalidate') {
+      // manually delete cache for one site, only for logged-in users with a valid nonce,
+      // otherwise anyone could flush the cache repeatably and stampede the origin
+      if (isset($_GET['htmlCache']) && $_GET['htmlCache'] == 'invalidate'
+        && current_user_can('read') && isset($_GET['_wpnonce'])
+        && wp_verify_nonce($_GET['_wpnonce'], self::FLUSH_NONCE) !== false) {
         // clean invalidation param state from get -> remove
         $siteId = $this->removeGetVar('htmlCache');
         // delete cache
@@ -465,10 +472,6 @@ class HTMLCache extends \LBWP\Module\Base
    */
   protected function isCachable()
   {
-    // Force only applies to anonymous ajax: a forced admin page of a logged-in user would be served to anyone
-    if (isset($_GET['forceHtmlCache']) && wp_doing_ajax() && !is_user_logged_in()) {
-      return true;
-    }
     // if the avoid cache session is set
     if (self::$avoidCache) {
       return false;
@@ -603,7 +606,7 @@ class HTMLCache extends \LBWP\Module\Base
     $wp_admin_bar->add_node(array(
       'id' => 'flushCacheFromAdminBar',
       'title' => 'Cache leeren',
-      'href' => $link.'htmlCache=invalidate'
+      'href' => esc_url($link . 'htmlCache=invalidate&_wpnonce=' . wp_create_nonce(self::FLUSH_NONCE))
     ));
   }
 }

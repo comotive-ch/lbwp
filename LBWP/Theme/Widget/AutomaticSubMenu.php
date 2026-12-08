@@ -73,7 +73,7 @@ class AutomaticSubMenu extends Widget
 
     // Display the title
     if (strlen($title) > 0) {
-      $title = $args['before_title'] . $title . $args['after_title'];
+      $title = $args['before_title'] . esc_html($title) . $args['after_title'];
     }
 
     // If there is content to display, display it

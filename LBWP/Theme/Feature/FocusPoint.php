@@ -134,6 +134,9 @@ class FocusPoint
     // Only on upload and post detail screen
     if ($screen->base == 'upload' || $screen->base == 'customize' || $screen->base == 'post' || $screen->base == 'term') {
       wp_enqueue_script('lbwp-focuspoint-be', File::getResourceUri() . '/js/focuspoint/focuspoint.backend.js', array('jquery'), LbwpCore::REVISION, true);
+      wp_localize_script('lbwp-focuspoint-be', 'lbwpFocuspointBackend', array(
+        'nonce' => wp_create_nonce('lbwp_focuspoint_meta')
+      ));
       wp_enqueue_script('jquery-ui-dialog');
       wp_enqueue_style('jquery-ui-theme-lbwp');
     }
@@ -164,6 +167,15 @@ class FocusPoint
    */
   public function saveFocuspoint()
   {
+    // Only users allowed to edit posts, and with a valid nonce, may change focus points
+    if (!current_user_can('edit_posts')
+      || !isset($_POST['nonce'])
+      || wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['nonce'])), 'lbwp_focuspoint_meta') === false) {
+      WordPress::sendJsonResponse(array(
+        'success' => false
+      ));
+    }
+
     // Get the current meta
     $attachmentId = intval($_POST['attachmentId']);
     $meta = wp_get_attachment_metadata($attachmentId);

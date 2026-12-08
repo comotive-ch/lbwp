@@ -429,24 +429,32 @@ abstract class Filter extends ACFBase
 
   /**
    * Register the aboon REST to get all the sales
+   *
+   * The routes are public by design (shop filter product data, same as the public
+   * filter pages). User identity is only applied through Shop::setApiUserContext(),
+   * which validates the auth cookie, so anonymous calls never run under a user context.
    */
   public function registerApiEndpoint()
   {
     register_rest_route('custom/products', 'get', array(
       'methods' => \WP_REST_Server::READABLE,
-      'callback' => array($this, 'getProductsHtml')
+      'callback' => array($this, 'getProductsHtml'),
+      'permission_callback' => '__return_true'
     ));
     register_rest_route('custom/products', 'variation', array(
       'methods' => \WP_REST_Server::READABLE,
-      'callback' => array($this, 'getVariationData')
+      'callback' => array($this, 'getVariationData'),
+      'permission_callback' => '__return_true'
     ));
     register_rest_route('custom/products', 'notices', array(
       'methods' => \WP_REST_Server::CREATABLE,
-      'callback' => array($this, 'getLatestNotices')
+      'callback' => array($this, 'getLatestNotices'),
+      'permission_callback' => '__return_true'
     ));
     register_rest_route('custom/products', 'filter', array(
       'methods' => \WP_REST_Server::READABLE,
-      'callback' => array($this, 'getFilterQuery')
+      'callback' => array($this, 'getFilterQuery'),
+      'permission_callback' => '__return_true'
     ));
   }
 
@@ -1322,7 +1330,12 @@ abstract class Filter extends ACFBase
     $relations = array();
     foreach ($raw as $row) {
       $relations[$row->post_id] = array();
-      foreach (unserialize($row->meta_value) as $sku) {
+      // Relation SKUs are stored as plain arrays, never instantiate classes from meta
+      $relatedSkus = unserialize($row->meta_value, array('allowed_classes' => false));
+      if (!is_array($relatedSkus)) {
+        continue;
+      }
+      foreach ($relatedSkus as $sku) {
         // When on blacklist, don't add
         if (in_array($skuMap[$sku], $blacklist))
           continue;

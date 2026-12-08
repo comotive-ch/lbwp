@@ -56,8 +56,19 @@ class Ghostscript
    */
   public static function countPdfPages($file)
   {
+    // Resolve the real path first, the file name is later embedded into a
+    // PostScript program, so it must not contain path tricks or newlines
+    $realPath = realpath($file);
+    if ($realPath === false || !is_file($realPath)) {
+      return 0;
+    }
+
+    // escapeshellarg only protects the shell layer, inside the gs interpreter
+    // the backslash and parentheses would otherwise break out of the string
+    $psFile = str_replace(array("\r", "\n"), '', addcslashes($realPath, '\\()'));
+
     return intval(shell_exec(
-      'gs -q -dNODISPLAY -c ' . escapeshellarg('(' . $file . ') (r) file runpdfbegin pdfpagecount = quit')
+      'gs -q -dNODISPLAY -c ' . escapeshellarg('(' . $psFile . ') (r) file runpdfbegin pdfpagecount = quit')
     ));
   }
 }

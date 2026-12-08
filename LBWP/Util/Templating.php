@@ -169,7 +169,29 @@ class Templating
 		if (!preg_match('#^https?://#i', $remoteUrl)) {
 			return false;
 		}
-		$remoteContent = file_get_contents($remoteUrl);
+		// Block urls resolving to private/reserved IPs (internal hosts, metadata services)
+		if (!wp_http_validate_url($remoteUrl)) {
+			return false;
+		}
+
+		$ch = curl_init($remoteUrl);
+		curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+		curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
+		curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+		curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+		curl_setopt($ch, CURLOPT_MAXREDIRS, 5);
+		curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+		curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+		curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+		curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+		// Refuse oversized responses, og:image extraction only needs a fraction of that
+		curl_setopt($ch, CURLOPT_MAXFILESIZE, 10 * 1024 * 1024);
+		$remoteContent = curl_exec($ch);
+		curl_close($ch);
+
+		if ($remoteContent === false || $remoteContent === '') {
+			return false;
+		}
 
 		// First check for "og:image" in the head meta
 		preg_match_all('/og:image/', $remoteContent, $matches, PREG_OFFSET_CAPTURE);

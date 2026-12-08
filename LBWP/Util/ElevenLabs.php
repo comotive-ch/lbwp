@@ -27,15 +27,29 @@ class ElevenLabs
   }
 
   /**
-   * @param $text
-   * @param $voiceId
-   * @param $timestamps
-   * @param $filename
-   * @return string
+   * Generates audio for the given text via the ElevenLabs API.
+   * @param string $text the text to convert into speech
+   * @param string $voiceId the ElevenLabs voice id (alnum/dash/underscore only)
+   * @param bool $timestamps also create timestamp data
+   * @param string $filename base file name for the generated files (sanitized)
+   * @return string|false the path of the generated audio file or false on failure
    * @throws \Exception
    */
   public function generateAudio($text, $voiceId, $timestamps = false, $filename = 'audio')
   {
+    // Validate the voice id before it is used in the API url
+    if (!is_string($voiceId) || preg_match('/^[A-Za-z0-9_-]+$/', $voiceId) !== 1) {
+      SystemLog::add('ElevenLabs', 'error', 'Invalid voice id passed to generateAudio.');
+      return false;
+    }
+
+    // Never allow path separators or unsafe characters in the file name
+    $filename = basename((string) $filename);
+    $filename = preg_replace('/[^A-Za-z0-9_-]/', '', $filename);
+    if ($filename === '') {
+      $filename = 'audio';
+    }
+
     // Create chunks of text
     $chunks = $this->splitTextIntoChunks($text, 3000);
 

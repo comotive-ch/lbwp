@@ -130,9 +130,13 @@ class PostTypeDropdown
 
   /**
    * Trash and remove and element from a post
+   * @return void
    */
-  public static function trashAndRemoveItem()
+  public static function trashAndRemoveItem(): void
   {
+    // Destructive action, require a valid nonce from the metabox helper js
+    check_ajax_referer('lbwp_post_type_dropdown', 'nonce');
+
     // Validate parameters
     $success = false;
     $metaKey = Strings::forceSlugString($_POST['metaKey']);
@@ -153,9 +157,13 @@ class PostTypeDropdown
 
   /**
    * The basic new post type item call
+   * @return void
    */
-  public static function addNewPostTypeItem()
+  public static function addNewPostTypeItem(): void
   {
+    // Creates a post and appends to a postmeta key, require a valid nonce from the metabox helper js
+    check_ajax_referer('lbwp_post_type_dropdown', 'nonce');
+
     // Create a new empty post with the title
     $assignedPostId = intval($_POST['postId']);
     $postType = Strings::forceSlugString($_POST['postType']);

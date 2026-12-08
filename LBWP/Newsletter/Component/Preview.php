@@ -5,6 +5,7 @@ namespace LBWP\Newsletter\Component;
 use LBWP\Newsletter\Component\Base;
 use LBWP\Util\WordPress;
 use LBWP\Util\Strings;
+use WP_Post;
 
 /**
  * This class handles the newsletter preview
@@ -64,6 +65,16 @@ class Preview extends Base
 
     // If newsletter preview, show the NL and exit
     if ($isNlPreview) {
+      // Never render unpublished newsletters for users without access to them
+      $newsletter = get_post($newsletterId);
+      if (!($newsletter instanceof WP_Post)
+        || ($newsletter->post_status !== 'publish' && !current_user_can('read_post', $newsletterId))) {
+        global $wp_query;
+        $wp_query->set_404();
+        status_header(404);
+        return;
+      }
+
       echo $this->getPreview($newsletterId);
       exit;
     }

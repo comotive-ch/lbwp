@@ -73,6 +73,11 @@ class StockAlert extends ACFBase
    */
   const string HONEYPOT_FIELD = 'website';
   /**
+   * Maximum legacy md5-token unsubscribe attempts per hour and IP (the legacy
+   * token is the publicly computable md5 of the id, so only rate limiting applies)
+   */
+  const int LEGACY_UNSUB_MAX_ATTEMPTS = 5;
+  /**
    * Mail types
    */
   const string MAIL_CONFIRM = 'confirm';
@@ -819,6 +824,26 @@ class StockAlert extends ACFBase
     if (preg_match('/^[a-f0-9]{32}$/', $token) !== 1) {
       return 0;
     }
+
+    return self::resolveLegacyUnsubscribeToken($token);
+  }
+
+  /**
+   * Subscription of a legacy md5(id) unsubscribe token, rate limited per IP because
+   * the token itself carries no secret and must stay compatible with already sent links
+   * @param string $token the md5 hash of the subscription id
+   * @return int subscription id, 0 if invalid or rate limited
+   */
+  protected static function resolveLegacyUnsubscribeToken(string $token): int
+  {
+    $remoteAddr = filter_var($_SERVER['REMOTE_ADDR'] ?? '', FILTER_VALIDATE_IP) ?: '';
+    $transientKey = 'lbwp_stock_alert_legacy_unsub_' . md5($remoteAddr);
+    $attempts = (int) get_transient($transientKey);
+    if ($attempts >= self::LEGACY_UNSUB_MAX_ATTEMPTS) {
+      return 0;
+    }
+    set_transient($transientKey, $attempts + 1, HOUR_IN_SECONDS);
+
     $db = WordPress::getDb();
     return (int) $db->get_var($db->prepare(
       'SELECT ID FROM ' . $db->posts . ' WHERE post_type = %s AND MD5(ID) = %s LIMIT 1',

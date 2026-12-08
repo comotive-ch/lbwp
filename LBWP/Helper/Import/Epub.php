@@ -29,6 +29,15 @@ class Epub {
     $zip = new \ZipArchive();
     $resource = $zip->open($file);
     if ($resource === true) {
+      // Reject entries that would escape the target folder (zip slip)
+      for ($i = 0; $i < $zip->numFiles; $i++) {
+        $name = str_replace('\\', '/', (string)$zip->getNameIndex($i));
+        if (strpos($name, '/') === 0 || preg_match('#(^|/)\.\.(/|$)#', $name)) {
+          $zip->close();
+          return false;
+        }
+      }
+
       $zip->extractTo($folder);
       $zip->close();
       unlink($file);
@@ -65,6 +74,7 @@ class Epub {
   {
     $data = array();
     $toc = simplexml_load_file($path . 'toc.ncx');
+    $basePath = realpath($path);
 
     foreach ($toc->navMap->navPoint as $navPoint) {
       // See if the content even exists
@@ -74,10 +84,19 @@ class Epub {
       if (Strings::contains($content, '#')) {
         $content = substr($content, 0, strpos($content, '#'));
       }
-      $sectionFile = $path . $content;
+
+      // Never allow absolute paths, wrappers or traversal out of the epub folder
+      if (str_starts_with($content, '/') || str_contains($content, '..') || preg_match('#^[a-z0-9]+://#i', $content)) {
+        continue;
+      }
+
+      $sectionFile = realpath($path . $content);
+      if ($sectionFile === false || !str_starts_with($sectionFile, $basePath)) {
+        continue;
+      }
 
       // Only continue, if the content for this main section exists
-      if (file_exists($sectionFile)) {
+      if (is_file($sectionFile)) {
         $data[$content] = array(
           'content' => self::getSection($sectionFile),
           'label' => $label,

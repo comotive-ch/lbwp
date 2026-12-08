@@ -38,7 +38,6 @@ abstract class Product extends Component
    */
   public function init()
   {
-    add_action('rest_api_init', array($this, 'registerApiEndpoints'));
     add_action('cron_job_manual_aboon_erp_product_register_full_sync', array($this, 'registerFullSync'));
     add_action('cron_job_manual_aboon_erp_product_flush_terms', array($this, 'flushTerms'));
     add_action('cron_job_manual_aboon_erp_product_sync_terms_only', array($this, 'syncTermsOnly'));
@@ -434,29 +433,6 @@ abstract class Product extends Component
   }
 
   /**
-   * Register the api trigger endpoint
-   */
-  public function registerApiEndpoints()
-  {
-    // TODO: These endpoints receive ERP webhook triggers. Review whether authentication should be added.
-    register_rest_route('aboon/erp/product', 'trigger', array(
-      'methods' => \WP_REST_Server::ALLMETHODS,
-      'callback' => array($this, 'queueExternalTrigger'),
-      'permission_callback' => '__return_true',
-    ));
-    register_rest_route('aboon/erp/product', 'inventory', array(
-      'methods' => \WP_REST_Server::ALLMETHODS,
-      'callback' => array($this, 'runInventoryTrigger'),
-      'permission_callback' => '__return_true',
-    ));
-    register_rest_route('aboon/erp/product', 'pricelist', array(
-      'methods' => \WP_REST_Server::ALLMETHODS,
-      'callback' => array($this, 'runPricelistTrigger'),
-      'permission_callback' => '__return_true',
-    ));
-  }
-
-  /**
    * @return void
    */
   public function queueExternalTrigger()
@@ -513,31 +489,32 @@ abstract class Product extends Component
     $db = WordPress::getDb();
     $taxIn = '"product_cat", "product_prop"';
     // Delete relationships and terms by join on our to types
-    $db->query('
+    // All queries below are fully static (no request data), prepared for consistency
+    $db->query($db->prepare('
       DELETE ' . $db->term_relationships . ' FROM ' . $db->term_relationships . ' 
       INNER JOIN ' . $db->term_taxonomy . ' ON ' . $db->term_taxonomy . '.term_taxonomy = ' . $db->term_relationships . '.term_taxonomy_id
       WHERE taxonomy IN(' . $taxIn . ')
-    ');
-    $db->query('
+    '));
+    $db->query($db->prepare('
       DELETE ' . $db->terms . ' FROM ' . $db->terms . ' 
       INNER JOIN ' . $db->term_taxonomy . ' ON ' . $db->term_taxonomy . '.term_id = ' . $db->terms . '.term_id
       WHERE taxonomy IN(' . $taxIn . ')
-    ');
+    '));
     // Delete taxonomy table and the product to taxonomy caching map
     $db->query('DELETE FROM ' . $db->term_taxonomy . ' WHERE taxonomy IN(' . $taxIn . ')');
     // This table may not exist on every instance, but $db handles it gracefully
     $db->query('DELETE FROM ' . $db->prefix . 'lbwp_prod_map');
     // Remove dead terms and relationships
-    $db->query('
+    $db->query($db->prepare('
       DELETE ' . $db->terms . ' FROM ' . $db->terms . ' 
       LEFT JOIN ' . $db->term_taxonomy . ' ON ' . $db->term_taxonomy . '.term_id = ' . $db->terms . '.term_id
       WHERE ' . $db->term_taxonomy . '.term_taxonomy_id IS NULL
-    ');
-    $db->query('
+    '));
+    $db->query($db->prepare('
       DELETE ' . $db->term_relationships . ' FROM ' . $db->term_relationships . ' 
       LEFT JOIN ' . $db->term_taxonomy . ' ON ' . $db->term_taxonomy . '.term_id = ' . $db->terms . '.term_id
       WHERE ' . $db->term_taxonomy . '.term_taxonomy_id IS NULL
-    ');
+    '));
 
     echo 'Done. Please flush cache manually.';
   }

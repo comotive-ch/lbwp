@@ -135,7 +135,7 @@ class ClonedContent extends \WP_Widget
           $found = true;
         }
 
-        $select_options .= '<option value="' . $widget_id . '" ' . $selected . '>' . $widget_title . '</option>';
+        $select_options .= '<option value="' . esc_attr($widget_id) . '" ' . $selected . '>' . esc_html($widget_title) . '</option>';
       }
       $select_options .= '</optgroup>';
     }
@@ -150,7 +150,7 @@ class ClonedContent extends \WP_Widget
     // Print the dropdown
     echo '
       <p>
-        <input type="hidden" name="' . $this->get_field_name('title') . '" id="' . $this->get_field_id('title') . '" value="' . $currentWidgetTitle . '">
+        <input type="hidden" name="' . $this->get_field_name('title') . '" id="' . $this->get_field_id('title') . '" value="' . esc_attr($currentWidgetTitle) . '">
         <input type="hidden" name="' . $this->get_field_name('saved_once') . '" id="' . $this->get_field_id('saved_once') . '" value="1">
         <label for="' . $this->get_field_id('cloned_widget_id') . '">Original-Widget dieses Klons</label>
         <select style="width:225px;" id="' . $this->get_field_id('cloned_widget_id') . '" name="' . $this->get_field_name('cloned_widget_id') . '">

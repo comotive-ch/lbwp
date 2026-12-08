@@ -89,6 +89,7 @@ class Settings extends Base
     // Display the service configuration
     $html .= '
       <form action="?page=' . $_GET['page'] . '" method="post">
+        ' . wp_nonce_field('lbwp_newsletter_main_settings', '_wpnonce', true, false) . '
         ' . $this->getServiceSetting() . '
         ' . $this->getGeneralSettings() . '
         <input type="submit" value="Speichern" name="saveMainSettings" class="button-primary" />
@@ -115,6 +116,16 @@ class Settings extends Base
    */
   protected function saveMainSettings()
   {
+    // Only administrators may change the settings, same cap as the settings page itself
+    if (!current_user_can('administrator')) {
+      wp_die(__('Keine Berechtigung für diese Aktion.', 'lbwp'));
+    }
+
+    $nonce = sanitize_text_field(wp_unslash($_POST['_wpnonce'] ?? ''));
+    if (wp_verify_nonce($nonce, 'lbwp_newsletter_main_settings') === false) {
+      wp_die(__('Ungültige Anfrage.', 'lbwp'));
+    }
+
     $message = 'success';
 
     // Save configuration of unpublished posts
@@ -162,23 +173,28 @@ class Settings extends Base
   protected function getServiceSettings()
   {
     $message = '';
-    $serviceId = $_GET['servicePage'];
+    $serviceId = sanitize_key($_GET['servicePage'] ?? '');
     $service = $this->core->getServiceById($serviceId);
     $signature = $service->getSignature();
 
     // Run the saving, if needed
     if (isset($_POST['saveServiceSettings'])) {
-      $message = $service->saveSettings();
+      if (isset($_POST['_wpnonce']) && wp_verify_nonce($_POST['_wpnonce'], 'lbwp_newsletter_service_settings') !== false) {
+        $message = $service->saveSettings();
+      } else {
+        $message = '<div class="error"><p>Ungültige Anfrage.</p></div>';
+      }
     }
 
     // Display the form
     $html = '
-      <h2>Newsletter &raquo; Einstellungen &raquo; ' . $signature['name'] . '</h2>
+      <h2>Newsletter &raquo; Einstellungen &raquo; ' . esc_html($signature['name']) . '</h2>
       ' . $message . '
-      <form action="?page=' . $_GET['page'] . '&servicePage=' . $serviceId . '" method="post">
+      <form action="?page=' . esc_attr($_GET['page']) . '&servicePage=' . esc_attr($serviceId) . '" method="post">
+        ' . wp_nonce_field('lbwp_newsletter_service_settings', '_wpnonce', true, false) . '
         ' . $service->displaySettings() . '
         <input type="submit" value="Speichern" name="saveServiceSettings" class="button-primary" />&nbsp;
-        <a href="?page=' . $_GET['page'] . '" class="button">Zurück zur Übersicht</a>
+        <a href="?page=' . esc_attr($_GET['page']) . '" class="button">Zurück zur Übersicht</a>
       </form>
     ';
 

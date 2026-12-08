@@ -361,11 +361,11 @@ class SimpleAffiliate extends ACFBase
 
       foreach ($orders as $order) {
         $ordersHtml .= '<tr>
-          <td>' . $order['order-nr'] . '</td>
-          <td>' . $order['lastname'] . '</td>
-          <td>' . $order['place'] . '</td>
-          <td>' . $order['amount'] . ' CHF</td>
-          <td>' . self::ORDER_STATUS[$order['status']] . '</td>
+          <td>' . esc_html($order['order-nr']) . '</td>
+          <td>' . esc_html($order['lastname']) . '</td>
+          <td>' . esc_html($order['place']) . '</td>
+          <td>' . esc_html($order['amount']) . ' CHF</td>
+          <td>' . esc_html(self::ORDER_STATUS[$order['status']]) . '</td>
         </tr>';
         if ($order['status'] == 'in-process') {
           $totalDueToBePaid += $order['amount'];
@@ -403,6 +403,7 @@ class SimpleAffiliate extends ACFBase
       </div>
       <div class="affiliate__iban">
         <form method="post">
+          ' . wp_nonce_field('lbwp_affiliate_account', '_wpnonce', true, false) . '
           <label>
             <span>' . __('Deine Bankverbindung für Auszahlungen', 'lbwp') . '</span>
             <input type="text" name="affiliate-iban" value="' . esc_attr($usermeta['affiliate-iban']) . '" placeholder="' . __('IBAN ggf. Bankname, Adresse, sofern abweichend von Adresse im Konto', 'lbwp') . '" required> 
@@ -418,6 +419,7 @@ class SimpleAffiliate extends ACFBase
         <h3>' . __('Neue Empfehlung eintragen', 'lbwp') . '</h3>
         <p>' . __('Wenn du einen Kunden empfohlen hast, der bei uns bestellt hat, gibt hier bitte Nachname, Ort und wenn vorhanden Bestellnummer an. Du bekommst eine Bestätigung sobald wir die Empfehlung geprüft haben.', 'lbwp') . '</p>
         <form method="post">
+          ' . wp_nonce_field('lbwp_affiliate_account', '_wpnonce', true, false) . '
           <label>
             <span>' . __('Nachname', 'lbwp') . '</span>
             <input type="text" name="recommendation-name" required>
@@ -445,8 +447,19 @@ class SimpleAffiliate extends ACFBase
    */
   public function handleFormSubmitions()
   {
+    $hasFormSubmission = isset($_POST['save-iban']) || isset($_POST['recommendation-submit']);
+    if (!$hasFormSubmission) {
+      return;
+    }
+
+    // Both account forms carry a nonce, verify it before mutating any account data
+    $nonce = isset($_POST['_wpnonce']) ? sanitize_text_field(wp_unslash($_POST['_wpnonce'])) : '';
+    if (wp_verify_nonce($nonce, 'lbwp_affiliate_account') === false) {
+      return;
+    }
+
     if (isset($_POST['save-iban'])) {
-      $iban = sanitize_text_field(substr($_POST['affiliate-iban'], 0, 50));
+      $iban = sanitize_text_field(substr((string) ($_POST['affiliate-iban'] ?? ''), 0, 50));
       update_user_meta(get_current_user_id(), 'affiliate-iban', $iban);
     }
 
@@ -512,7 +525,8 @@ class SimpleAffiliate extends ACFBase
         $home = get_bloginfo('url');
         $domain = str_replace(['http://', 'https://', 'www.'], '', $home);
 
-        setcookie(self::COOKIE_NAME, $userId, current_time('timestamp') + ($expires*86400), '/', $domain, true, false);
+        // Store a signed cookie value, so the attribution cannot be forged
+        setcookie(self::COOKIE_NAME, $this->getSignedAffiliateCookie($userId), current_time('timestamp') + ($expires*86400), '/', $domain, true, false);
 
         if($productAffiliate === false){
           $redirect = get_permalink(ACF::option('affiliate-redirect'));
@@ -532,8 +546,9 @@ class SimpleAffiliate extends ACFBase
   {
     // Check if already sent email and cookie still exists
     if (isset($_COOKIE[self::COOKIE_NAME]) && !$_SESSION['sent-affilate-info-mail']) {
-      $userId = $_COOKIE[self::COOKIE_NAME];
-      $user = get_user_by('ID', $userId);
+      // Only accept the cookie when it carries a valid signature, forged cookies are ignored
+      $userId = $this->verifySignedAffiliateCookie(wp_unslash($_COOKIE[self::COOKIE_NAME]));
+      $user = $userId > 0 ? get_user_by('ID', $userId) : false;
 
       if ($user !== false && get_current_user_id() !== $userId) {
         $order = wc_get_order($orderId);
@@ -545,16 +560,16 @@ class SimpleAffiliate extends ACFBase
           'status' => 'in-process'
         );
 
-        add_row('affiliate-orders', $data, 'user_' . $_COOKIE[self::COOKIE_NAME]);
+        add_row('affiliate-orders', $data, 'user_' . $userId);
 
         $replace = ['http://', 'https://', 'www.'];
         $mail = External::PhpMailer();
         $mail->Subject = str_replace($replace, '', get_bloginfo('url')) . ' - Neuer Affiliate-Eintrag';
         $mail->Body = 'Folgender Affiliate-Eintrag wurde beim User <a href="' . get_edit_user_link($userId) . '">#' . $userId . '</a> hinzugefügt:<br>
-          <b>Bestell-Nr.:</b>' . $data['order-nr'] . '<br>
-          <b>Nachname:</b>' . $data['lastname'] . '<br>
-          <b>Ort</b>' . $data['place'] . '<br>
-          <b>Betrag Total (muss runtergerechnet werden):</b>' . $data['amount'] . '<br>';
+          <b>Bestell-Nr.:</b>' . intval($data['order-nr']) . '<br>
+          <b>Nachname:</b>' . esc_html($data['lastname']) . '<br>
+          <b>Ort</b>' . esc_html($data['place']) . '<br>
+          <b>Betrag Total (muss runtergerechnet werden):</b>' . esc_html($data['amount']) . '<br>';
         $mail->AddAddress(get_option('admin_email'));
         $mail->send();
 
@@ -563,6 +578,36 @@ class SimpleAffiliate extends ACFBase
         unset($_COOKIE[self::COOKIE_NAME]);
       }
     }
+  }
+
+  /**
+   * Build the signed value of the affiliate attribution cookie
+   * @param int $userId the affiliate user id
+   * @return string the signed cookie value
+   */
+  protected function getSignedAffiliateCookie($userId): string
+  {
+    return $userId . '.' . wp_hash('affiliate-cookie:' . $userId);
+  }
+
+  /**
+   * Verify the signed affiliate attribution cookie
+   * @param mixed $value the raw cookie value
+   * @return int the affiliate user id, 0 when the cookie is missing, unsigned or invalid
+   */
+  protected function verifySignedAffiliateCookie($value): int
+  {
+    if (!is_string($value) || !str_contains($value, '.')) {
+      return 0;
+    }
+
+    [$cookieUserId, $signature] = explode('.', $value, 2);
+    $cookieUserId = intval($cookieUserId);
+    if ($cookieUserId <= 0 || !hash_equals(wp_hash('affiliate-cookie:' . $cookieUserId), $signature)) {
+      return 0;
+    }
+
+    return $cookieUserId;
   }
 
   /**
@@ -592,11 +637,11 @@ class SimpleAffiliate extends ACFBase
       $meta = WordPress::getAccessibleUserMeta($user->ID);
       $html .= '<tr>
         <td><a href="' . get_edit_user_link($user->ID) . '">' . $user->ID . '</a></td>
-        <td>' . $meta['first_name'] . ' ' . $meta['last_name'] . '</td>
-        <td>' . $meta['affiliate-iban'] . '</td>
-        <td>' . $meta['billing_address_1'] . '</td>
-        <td>' . $meta['billing_postcode'] . '</td>
-        <td>' . $meta['billing_city'] . '</td>
+        <td>' . esc_html($meta['first_name']) . ' ' . esc_html($meta['last_name']) . '</td>
+        <td>' . esc_html($meta['affiliate-iban']) . '</td>
+        <td>' . esc_html($meta['billing_address_1']) . '</td>
+        <td>' . esc_html($meta['billing_postcode']) . '</td>
+        <td>' . esc_html($meta['billing_city']) . '</td>
         <td style="text-align:right;">' . number_format($amount, 2) . '</td>
       </tr>';
     }

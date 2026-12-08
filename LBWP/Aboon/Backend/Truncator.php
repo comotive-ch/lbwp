@@ -18,7 +18,9 @@ class Truncator extends Component
    */
   public function init()
   {
-    if (isset($_GET['purge_that_booty_yo']) && current_user_can('administrator')) {
+    // Destructive purge: administrator cap plus a valid nonce, never via plain GET link
+    if (isset($_GET['purge_that_booty_yo']) && current_user_can('administrator')
+      && isset($_GET['purge_nonce']) && wp_verify_nonce($_GET['purge_nonce'], 'lbwp_truncator_purge') !== false) {
       $this->purgeDatabase(intval($_GET['step']));
     }
   }

@@ -286,8 +286,8 @@ class FrontendLogin
         $user = get_user_by('email', $_POST['email']);
         // Send the email if the user is valid
         if ($user instanceof \WP_User) {
-          // Generate Key and URL
-          $key = Strings::getRandom(40);
+          // Generate Key and URL (CSPRNG, the key guards the password reset)
+          $key = bin2hex(random_bytes(20));
           $url = get_permalink(apply_filters('FrontendReset_reset_page_id', 0));
           $url = Strings::attachParam('ps', 'reset', $url);
           $url = Strings::attachParam('u', $user->ID, $url);
@@ -311,10 +311,9 @@ class FrontendLogin
           ';
           $email = apply_filters('FrontendReset_filter_email_object', $email, $url, $user);
           $email->send();
-          $message = __('Ein Link um das Passwort zurückzusetzen wurde Ihnen per E-Mail geschickt.', 'lbwp');
-        } else {
-          $message = __('Ihr Profil wurde in der Datenbank nicht gefunden.', 'lbwp');
         }
+        // Always return the same message, so the form can't be used to check if an email exists
+        $message = __('Ein Link um das Passwort zurückzusetzen wurde Ihnen per E-Mail geschickt.', 'lbwp');
       }
 
       // Send a reset link by email
@@ -325,9 +324,11 @@ class FrontendLogin
         if (strlen($message) == 0 && $userId > 0) {
           // Check the reset key for its validity
           $threshold = current_time('timestamp') - 86400;
-          list($key, $time) = explode('::', get_user_meta($userId, 'pw-reset-key', true));
-          // OK if key matches and threshold not met
-          if ($key == $_POST['resetkey'] && $time > $threshold) {
+          $storedKey = explode('::', (string) get_user_meta($userId, 'pw-reset-key', true));
+          $key = $storedKey[0] ?? '';
+          $time = isset($storedKey[1]) ? intval($storedKey[1]) : 0;
+          // OK if key matches (timing safe) and threshold not met
+          if (hash_equals($key, (string) $_POST['resetkey']) && $time > $threshold) {
             wp_set_password($_POST['new-pass'], $userId);
             delete_user_meta($userId, 'pw-reset-key');
             $message = __('Ihr Passwort wurde erfolgreich geändert.', 'lbwp');
@@ -389,8 +390,8 @@ class FrontendLogin
       [lbwp:form button="' . __('Absenden', 'lbwp') . '" id="reset-password" weiterleitung="' . get_permalink() . '" action="' . get_permalink() . '" skip_execution="1"]
         [lbwp:formItem key="textfield" pflichtfeld="ja" id="new-pass" feldname="' . __('Neues Passwort', 'lbwp') . '" type="password"]
         [lbwp:formItem key="textfield" pflichtfeld="ja" id="confirm-pass" feldname="' . __('Passwort wiederholen', 'lbwp') . '" type="password"]
-        [lbwp:formItem key="hiddenfield" id="resetkey" feldname="resetkey" vorgabewert="' . $_GET['key'] . '"]
-        [lbwp:formItem key="hiddenfield" id="userid" feldname="userid" vorgabewert="' . $_GET['u'] . '"]
+        [lbwp:formItem key="hiddenfield" id="resetkey" feldname="resetkey" vorgabewert="' . esc_attr($_GET['key'] ?? '') . '"]
+        [lbwp:formItem key="hiddenfield" id="userid" feldname="userid" vorgabewert="' . esc_attr($_GET['u'] ?? '') . '"]
       [/lbwp:form]
     ';
 
@@ -459,6 +460,25 @@ class FrontendLogin
     if ('POST' == $_SERVER['REQUEST_METHOD'] && $_POST['sentForm'] == 'data-change') {
       // Prepare update array with new user data and meta
       $user = wp_get_current_user();
+
+      // Is there a new and valid password
+      $passwordError = false;
+      $changePassword = strlen($_POST['new-password']) > 0 && $_POST['new-password'] == $_POST['password-confirm'];
+      if ($changePassword) {
+        // The current password is required, so a stolen session can't take over the account
+        $currentPassword = isset($_POST['current-password']) ? (string) $_POST['current-password'] : '';
+        if (!wp_check_password($currentPassword, $user->user_pass, $user->ID)) {
+          $passwordError = true;
+        }
+      }
+
+      // Abort the whole change if the current password was wrong
+      if ($passwordError) {
+        $html .= '<p class="message message-error">' . __('Das aktuelle Passwort ist nicht korrekt. Ihre Profildaten wurden nicht geändert.', 'lbwp') . '</p>';
+        $html .= $this->displayDataChangeForm();
+        return $html;
+      }
+
       $updateData = array(
         'ID' => $user->ID,
         'display_name' => trim($_POST['firstname'] . ' ' . $_POST['lastname'])
@@ -483,8 +503,8 @@ class FrontendLogin
         }
       }
 
-      // Is there a new and valid password
-      if (strlen($_POST['new-password']) > 0 && $_POST['new-password'] == $_POST['password-confirm']) {
+      // Apply the new password (the current password has been verified above)
+      if ($changePassword) {
         $updateData['user_pass'] = $_POST['new-password'];
       }
 
@@ -537,6 +557,7 @@ class FrontendLogin
         [lbwp:formItem key="textfield" pflichtfeld="ja" id="firstname" feldname="' . __('Vorname', 'lbwp') . '" type="text" vorgabewert="' . $firstname . '"]
         [lbwp:formItem key="textfield" pflichtfeld="ja" id="lastname" feldname="' . __('Nachname', 'lbwp') . '" type="text" vorgabewert="' . $lastname . '"]
         ' . $this->getCustomFieldShortcodes($user->ID) . '
+        [lbwp:formItem key="textfield" pflichtfeld="nein" id="current-password" feldname="' . __('Aktuelles Passwort', 'lbwp') . '" type="password"]
         [lbwp:formItem key="textfield" pflichtfeld="nein" id="new-password" feldname="' . __('Neues Passwort', 'lbwp') . '" type="password"]
         [lbwp:formItem key="textfield" pflichtfeld="nein" id="password-confirm" feldname="' . __('Passwort bestätigen', 'lbwp') . '" type="password"]
       [/lbwp:form]

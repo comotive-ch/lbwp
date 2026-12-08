@@ -155,6 +155,14 @@ class Implementation extends Base implements Definition
     $apiKey = $_POST['apiKey'];
     if (strlen($apiKey) > 0) {
       $api = new MailchimpV3($apiKey);
+
+      // Try to call the API first, and only save anything if the key works
+      $response = $api->get('', array());
+
+      if (isset($response['status']) && $response['status'] != 200) {
+        return '<div class="error"><p>MailChimp meldet folgendes Problem: ' . esc_html($response['detail']) . '</p></div>';
+      }
+
       // Save the service settings
       $this->updateSetting('sendType', Strings::validateField($_POST['sendType']));
       $this->updateSetting('trackOpens', intval($_POST['trackOpens']));
@@ -178,16 +186,9 @@ class Implementation extends Base implements Definition
         $this->updateSetting('testName', $listData[1]);
       }
 
-      // Try to call the API and save the api key if it doesn't throw an error
-      $response = $api->get('', array());
-
-      if (!isset($response['status']) || $response['status'] == 200) {
-        // If no exception happened, save the key and save the service id
-        $this->updateSetting('apiKey', $apiKey);
-        $this->core->getSettings()->saveServiceClass($this);
-      } else {
-        $message = '<div class="error"><p>MailChimp meldet folgendes Problem: ' . $response['detail'] . '</p></div>';
-      }
+      // Save the key and the service id
+      $this->updateSetting('apiKey', $apiKey);
+      $this->core->getSettings()->saveServiceClass($this);
     }
 
     return $message;
@@ -381,7 +382,7 @@ class Implementation extends Base implements Definition
 
     // List name
     if (strlen($this->getSetting('listName')) > 0) {
-      $info[] = 'Die Liste "' . $this->getSetting('listName') . '" wird verwendet.';
+      $info[] = 'Die Liste "' . esc_html($this->getSetting('listName')) . '" wird verwendet.';
     }
 
     return $info;

@@ -52,9 +52,13 @@ Pomo = {
       data: ajaxData,
       type: 'POST',
       success: function (resp) {
-        var resHtml = resp.length === 0 ? '<p>Es wurden keine Resultate für ' + search + ' gefunden.' : resp.join('');
-
-        resContainer.html(resHtml);
+        // The server escaped the results, the "no results" message must not inject the raw search term
+        resContainer.empty();
+        if (resp.length === 0) {
+          resContainer.append(jQuery('<p>').text('Es wurden keine Resultate für ' + search + ' gefunden.'));
+        } else {
+          resContainer.html(resp.join(''));
+        }
         Pomo.bindOverrideAddButtons();
       }
     });
@@ -69,22 +73,20 @@ Pomo = {
       var btn = jQuery(this);
       btn.click(function(){
         var data = JSON.parse(btn.attr('data-override'));
-        // html entieties for js
-        var inputName = String('pomo-override[' + data[0] + ']')
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;');
-				var inputVal = inputName.replace('pomo-override[', '').slice(0, -1);
+        var inputName = 'pomo-override[' + data[0] + ']';
+        // Build the row with DOM nodes, the data comes from a remote file and must never be inserted as html
+        var row = jQuery('<tr>');
+        row.append(jQuery('<td>').text(data[1]));
+        row.append(jQuery('<td>').text(data[2]));
+        row.append(jQuery('<td>').text(data[0]));
+        row.append(jQuery('<td>').append(
+          jQuery('<input type="text">').attr('name', inputName + '[string]').val('')
+        ));
+        row.append(jQuery('<input type="hidden">').attr('name', inputName + '[key]').val(data[0]));
+        row.append(jQuery('<td>').append(jQuery('<div class="delete-button"></div>')));
+
         jQuery('.search-results').empty();
-        jQuery('#pomo-rewriter-form table tbody').prepend('<tr>' +
-          '<td>' + data[1] + '</td>' +
-          '<td>' + data[2] + '</td>' +
-          '<td>' + data[0] + '</td>' +
-          '<td><input type="text" name="' + inputName + '[string]" value=""></td>' +
-          '<input type="hidden" name="' + inputName + '[key]" value="' + inputVal + '">' +
-          '<td><div class="delete-button"></div></td>' +
-        + '</tr>');
+        jQuery('#pomo-rewriter-form table tbody').prepend(row);
 
         Pomo.bindDeleteButtons();
       });

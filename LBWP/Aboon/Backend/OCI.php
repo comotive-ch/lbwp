@@ -104,7 +104,7 @@ class OCI extends Component
         <input type="hidden" name="NEW_ITEM-QUANTITY['.$fixedIndex.']" value="' . $item->get_quantity() . '" />
         <input type="hidden" name="NEW_ITEM-PRICE['.$fixedIndex.']" value="' . number_format($product->get_price(), 2, '.', '') . '" />
         <input type="hidden" name="NEW_ITEM-CURRENCY['.$fixedIndex.']" value="' . $currency . '" />
-        <input type="hidden" name="NEW_ITEM-VENDORMAT['.$fixedIndex.']" value="' . $product->get_sku() . '" />
+        <input type="hidden" name="NEW_ITEM-VENDORMAT['.$fixedIndex.']" value="' . esc_attr($product->get_sku()) . '" />
         <input type="hidden" name="NEW_ITEM-UNIT['.$fixedIndex.']" value="Stück" />
       ';
       ++$fixedIndex;
@@ -125,7 +125,7 @@ class OCI extends Component
 
     // Print the form and script used for the OCI callback
     echo '
-      <form id="oci-form" method="post" action="' . $this->getUserOciHookUrl($user->ID) . '">
+      <form id="oci-form" method="post" action="' . esc_url($this->getUserOciHookUrl($user->ID)) . '">
         ' . $formHtml . '
       </form>
       <script>
@@ -177,16 +177,23 @@ class OCI extends Component
     $db = WordPress::getDb();
     $errors = array();
     $userId = intval($_GET['user']);
-    $key = Strings::forceSlugString($_GET['key']);
-    $hook = $_GET['HOOK_URL'];
+    $key = Strings::forceSlugString($_GET['key'] ?? '');
+    $hook = $_GET['HOOK_URL'] ?? '';
 
-    // Check if the user's key is valid
-    $checkId = intval($db->get_var($db->prepare(
-      'SELECT user_id FROM ' . $db->usermeta . ' WHERE meta_key = "lbwp_oci_key" AND meta_value = %s',
-      $key
-    )));
+    // Simple rate limit per IP to slow down key brute forcing
+    $failKey = 'oci_punchout_fails_' . substr(md5($_SERVER['REMOTE_ADDR'] ?? ''), 0, 16);
+    $fails = intval(get_transient($failKey));
+    if ($fails >= 10) {
+      return array(
+        'message' => __('Fehler bei der OCI Anmeldung', 'lbwp'),
+        'errors' => array('too many attempts, please try again later')
+      );
+    }
 
-    if ($checkId !== $userId) {
+    // Check if the user's key is valid, compare in constant time
+    $storedKey = get_user_meta($userId, 'lbwp_oci_key', true);
+    if (!is_string($storedKey) || strlen($storedKey) === 0 || !hash_equals($storedKey, $key)) {
+      set_transient($failKey, $fails + 1, 10 * MINUTE_IN_SECONDS);
       $errors[] = 'user id and key did not match';
     }
 
@@ -197,6 +204,7 @@ class OCI extends Component
     )));
 
     if ($checkId !== $userId) {
+      set_transient($failKey, $fails + 1, 10 * MINUTE_IN_SECONDS);
       $errors[] = 'user id is not allowed to use OCI checkout';
     }
 
@@ -213,6 +221,9 @@ class OCI extends Component
         'errors' => $errors
       );
     }
+
+    // Successful punchout, reset the rate limit counter
+    delete_transient($failKey);
 
     // Everything looks nice, make sure to remember the hook
     $_SESSION['oci_hook_url'] = $hook;

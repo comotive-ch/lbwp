@@ -36,17 +36,19 @@ class MaintenanceMode extends BaseSingleton
    */
   protected static $header = '';
   /**
-   * @var string the cookie hash
-   */
-  const COOKIE_HASH = 'a6fe8fue83d76z82fhu4h974529tgz7werg';
-  /**
-   * @var string salt for omitting maintenance mode for certain pages
-   */
-  const OMITTING_SALT = 'hd83jek8';
-  /**
    * @var int valid cookie time
    */
   const COOKIE_EXPIRE = 31536000;
+
+  /**
+   * The value of the maintenance login cookie, derived from the site secret keys so it
+   * cannot be computed by anyone who only knows the plugin source
+   * @return string the cookie value to set and expect
+   */
+  protected static function validLoginCookieValue(): string
+  {
+    return hash_hmac('sha256', 'lbwp-maintenance-valid-login', wp_salt('logged_in'));
+  }
 
   /**
    * Adds filters to support maintenance mode and some options to configure it
@@ -64,7 +66,8 @@ class MaintenanceMode extends BaseSingleton
     }
 
     // If a valid cookie is present, set password login
-    if (isset($_COOKIE['MMValidLogin']) && $_COOKIE['MMValidLogin'] == self::COOKIE_HASH) {
+    if (isset($_COOKIE['MMValidLogin']) && is_string($_COOKIE['MMValidLogin'])
+      && hash_equals(self::validLoginCookieValue(), $_COOKIE['MMValidLogin'])) {
       $this->hasPasswordLogin = true;
     }
 
@@ -94,7 +97,7 @@ class MaintenanceMode extends BaseSingleton
     if (isset($_POST['maintenancePassword'])) {
       $password = (string) $this->config['Various:MaintenancePassword'];
       if(strlen($password) > 0 && is_string($_POST['maintenancePassword']) && hash_equals($password, $_POST['maintenancePassword'])){
-        setcookie('MMValidLogin', self::COOKIE_HASH, time() + self::COOKIE_EXPIRE, '/', LBWP_HOST);
+        setcookie('MMValidLogin', self::validLoginCookieValue(), time() + self::COOKIE_EXPIRE, '/', LBWP_HOST);
         $this->failedLogin = false;
         $this->hasPasswordLogin = true;
       }else{
@@ -390,7 +393,7 @@ class MaintenanceMode extends BaseSingleton
   }
 
   /**
-   * An URI can contain an md5 hash that uses the OMITTING_SALT
+   * An URI can contain an md5 hash that uses a salt derived from the site secret keys
    * and the actual URI before the questionmark to actually
    * skip the maintenance mode and make the single site public/cachable
    */
@@ -398,8 +401,8 @@ class MaintenanceMode extends BaseSingleton
   {
     if (strlen($_SERVER['QUERY_STRING']) == 32) {
       $requestUri = substr($_SERVER['REQUEST_URI'], 0, strpos($_SERVER['REQUEST_URI'], '?'));
-      $matcher = md5(self::OMITTING_SALT . $requestUri);
-      return ($matcher == $_SERVER['QUERY_STRING']);
+      $matcher = md5(wp_salt('nonce') . $requestUri);
+      return hash_equals($matcher, $_SERVER['QUERY_STRING']);
     }
 
     return false;

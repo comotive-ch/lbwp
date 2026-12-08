@@ -152,6 +152,11 @@ class TransientStickyPost
       return;
     }
 
+    // Only act on saves by users who may actually edit this post
+    if (!current_user_can('edit_post', $postId)) {
+      return;
+    }
+
     if ($_POST['transient_sticky'] == 1) {
       // The flag is active, save stickyness
       $this->setStickyPost($postId);

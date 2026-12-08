@@ -177,7 +177,18 @@ class Watchlist extends ACFBase
 		if(isset($_POST['useLocalList']) && $_POST['useLocalList'] === 'true'){
 			$decoded = json_decode(wp_unslash($_POST['localWatchlist'] ?? ''), true);
 			if(is_array($decoded)){
-				$theWatchlist = $decoded;
+				// Only keep the list names and product ids, they are rendered below
+				$sanitized = array();
+				foreach ($decoded as $wListKey => $wList) {
+					if (!is_array($wList)) {
+						continue;
+					}
+					$sanitized[$wListKey] = array(
+						'name' => isset($wList['name']) ? sanitize_text_field($wList['name']) : '',
+						'products' => isset($wList['products']) && is_array($wList['products']) ? array_map('intval', $wList['products']) : array(),
+					);
+				}
+				$theWatchlist = $sanitized;
 			}
 		}
 
@@ -194,7 +205,7 @@ class Watchlist extends ACFBase
 			foreach($theWatchlist as $wListKey => $wList){
 				$isActive = $curList == $wListKey;
 				$wListKey = explode('_', $wListKey)[1];
-				$listSelection .= '<option value="' . $wListKey . '"' . ($isActive ? ' selected' : '') . '>' . $wList['name'] . '</option>';
+				$listSelection .= '<option value="' . esc_attr($wListKey) . '"' . ($isActive ? ' selected' : '') . '>' . esc_html($wList['name']) . '</option>';
 			}
 
 			$listSelection .= '		
@@ -220,7 +231,7 @@ class Watchlist extends ACFBase
 
 		$listProducts .= '
 			<div class="lbwp-watchlist__list">
-				<h5 data-wg-notranslate>' . $list['name'] . '</h5>
+				<h5 data-wg-notranslate>' . esc_html($list['name']) . '</h5>
 				<ul>';
 
 		if(empty($list['products'])){
@@ -421,14 +432,23 @@ class Watchlist extends ACFBase
 	public function mergeWatchlists(){
 		check_ajax_referer('watchlist_action', 'nonce');
 		$userWl = $this->getWatchlists();
-		$localWl = (array) json_decode(wp_unslash($_POST['localWatchlist']));
+		$localWl = json_decode(wp_unslash($_POST['localWatchlist'] ?? ''), true);
 
-		if(empty($localWl['list_0']->products)){
+		// Only merge sanitized product ids, never store raw client data in the user meta
+		if (!is_array($localWl) || !isset($localWl['list_0']['products']) || !is_array($localWl['list_0']['products'])) {
+			wp_send_json(true);
+		}
+
+		$localProducts = array_values(array_filter(array_map('intval', $localWl['list_0']['products']), function ($productId) {
+			return $productId > 0;
+		}));
+
+		if(empty($localProducts)){
 			wp_send_json(true);
 		}
 
 		if(empty($userWl['list_0']['products'])){
-			$userWl['list_0']['products'] = $localWl['list_0']->products;
+			$userWl['list_0']['products'] = $localProducts;
 			$userWl['list_0']['date'] = time();
 		}else{
 			$listCount = count($userWl);
@@ -437,7 +457,7 @@ class Watchlist extends ACFBase
 				'list_' . $listCount => array(
 					'name' => $this->naming['s'] . ' ' . $listCount,
 					'date' => time(),
-					'products' => $localWl['list_0']->products
+					'products' => $localProducts
 				)
 			);
 
@@ -473,10 +493,10 @@ class Watchlist extends ACFBase
 			$listHtml = '
 				<div class="container lbwp-watchlist__account-list" data-list-id="' . $listKey . '">
 				<div class="row lbwp-watchlist__list-name">
-					<h3 data-wg-notranslate>' . $list['name'] . '</h3>
+					<h3 data-wg-notranslate>' . esc_html($list['name']) . '</h3>
 					<div class="lbwp-watchlist__edit-list-name">
 						<div class="list-action-button">' . $this->icons['edit'] . '</div>
-						<form method="post">
+						<form method="post">' . wp_nonce_field('lbwp_watchlist_account', '_wpnonce', true, false) . '
 							<label>
 								' . __('Liste umbenennen', 'lbwp'). '
 								<input type="text" name="new-list-name" required/>
@@ -488,7 +508,7 @@ class Watchlist extends ACFBase
 					' . ($listKey !== 'list_0' ?
 						'<div class="lbwp-watchlist__delete-list">
 							<div class="list-action-button">' . $this->icons['trash'] . '</div>
-							<form method="post">
+							<form method="post">' . wp_nonce_field('lbwp_watchlist_account', '_wpnonce', true, false) . '
 								<input type="hidden" name="list-id" value="' . $listKey . '"/>
 								<input type="submit" name="delete-list" value="' . esc_attr(__('Liste endgültig löschen', 'lbwp')) . '"/>
 							</form>
@@ -552,7 +572,7 @@ class Watchlist extends ACFBase
 			<div class="lbwp-watchlist__add-list">
 			<div class="lbwp-watchlist__add-list">
 				<h2>' . sprintf(__('%s hinzufügen', 'lbwp'), $this->naming['s']) . '</h2>
-				<form method="post">
+				<form method="post">' . wp_nonce_field('lbwp_watchlist_account', '_wpnonce', true, false) . '
 					<input type="text" name="new-list-name" required/>
 					<input type="submit" name="add-new-list" value="' . __('Hinzufügen', 'lbwp') . '" class="btn btn-primary"/>
 				</form>
@@ -578,6 +598,15 @@ class Watchlist extends ACFBase
 		}
 
 		$userId = wp_get_current_user()->data->ID;
+
+		// All account list forms carry a nonce, verify it before mutating any list
+		$hasFormSubmission = isset($_POST['change-name']) || isset($_POST['add-new-list']) || isset($_POST['delete-list']);
+		if ($hasFormSubmission) {
+			$nonce = isset($_POST['_wpnonce']) ? sanitize_text_field(wp_unslash($_POST['_wpnonce'])) : '';
+			if (wp_verify_nonce($nonce, 'lbwp_watchlist_account') === false) {
+				return $lists;
+			}
+		}
 
 		// Change the name of the list
 		if(isset($_POST['change-name'])){

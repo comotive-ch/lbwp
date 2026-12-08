@@ -108,6 +108,10 @@ class CrossReference
     // Go trough all referenced items and decide what to add remotely
     foreach ($referencedItems as $referencedId) {
       $referencedId = intval($referencedId);
+      // Never write to remote posts the current user is not allowed to edit
+      if (!current_user_can('edit_post', $referencedId)) {
+        continue;
+      }
       // Is it a new item, if yes, add it remotely (else no change)
       if (!in_array($referencedId, $currentItems)) {
         self::addRemoteItem($referencedId, $postId, $localType, $referencedType);
@@ -117,6 +121,10 @@ class CrossReference
     // Go trough all current items, and see what needs to be removed remotely
     foreach ($currentItems as $currentId) {
       $currentId = intval($currentId);
+      // Never write to remote posts the current user is not allowed to edit
+      if (!current_user_can('edit_post', $currentId)) {
+        continue;
+      }
       // If in current items, but not in referenced, remove the item (else, no change)
       if (!in_array($currentId, $referencedItems)) {
         self::deleteRemoteItem($currentId, $postId, $localType, $referencedType);

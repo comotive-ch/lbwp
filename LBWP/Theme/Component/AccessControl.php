@@ -296,7 +296,7 @@ abstract class AccessControl extends BaseComponent
   {
     return '
       <div class="mbh-chosen-inline-element">
-        <h2>' . $item->post_title . '</a></h2>
+        <h2>' . esc_html($item->post_title) . '</h2>
       </div>
     ';
   }

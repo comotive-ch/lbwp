@@ -290,7 +290,13 @@ class TableHandler extends Base
   public function handleHtmlConversion($data)
   {
     if ($data['post_type'] == Posttype::TABLE_SLUG) {
-      $table = $this->getTable($_POST['post_ID']);
+      $tableId = intval($_POST['post_ID'] ?? 0);
+      // Only render the table data for posts the current user may edit, otherwise a user
+      // could copy the rendered data of another table into their own post
+      if ($tableId <= 0 || !current_user_can('edit_post', $tableId)) {
+        return $data;
+      }
+      $table = $this->getTable($tableId);
       $data['post_content'] = $this->getTableHtml($table);
     }
 
@@ -340,7 +346,7 @@ class TableHandler extends Base
       foreach ($row as $cellIndex => $cell) {
         $tablePart .= '
           <td class="' . self::getCellClasses($cell) . '">
-            ' . $cell['content'] . '
+            ' . wp_kses_post($cell['content']) . '
           </td>
         ';
       }
@@ -389,7 +395,7 @@ class TableHandler extends Base
     $classes = array('responsive-cell');
     if (is_array($cell['settings'])) {
       foreach ($cell['settings'] as $key => $value) {
-        $classes[] = $key . '--' . $value;
+        $classes[] = sanitize_html_class($key . '--' . $value);
       }
     }
 
@@ -405,7 +411,7 @@ class TableHandler extends Base
     $classes = array('responsive-table');
     if (is_array($settings)) {
       foreach ($settings as $key => $value) {
-        $classes[] = $key . '--' . $value;
+        $classes[] = sanitize_html_class($key . '--' . $value);
       }
     }
 

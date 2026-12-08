@@ -15,7 +15,8 @@ LbwpTableEditor.Cells = {
 	{
 		var data = {
 			action : 'getBackendTableHtml',
-			json : LbwpTableEditor.Data
+			json : LbwpTableEditor.Data,
+			nonce : LbwpTableEditor.Nonce
 		};
 		jQuery.post(ajaxurl, data, function(response) {
 			jQuery('.table-container').html(response.html);

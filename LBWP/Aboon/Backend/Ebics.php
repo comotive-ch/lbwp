@@ -9,6 +9,7 @@ use LBWP\Util\File;
 use Genkgo\Camt\Config;
 use Genkgo\Camt\Reader;
 use LBWP\Util\Strings;
+use WC_Order;
 
 /**
  * Handles EBICS file import and camt53 reader to automatically mark woocommerce orders as paid
@@ -33,11 +34,14 @@ class Ebics extends Component
    */
   public function deletePaymentRow()
   {
-    if (!current_user_can('manage_woocommerce')) {
+    if (!current_user_can('manage_woocommerce') || !isset($_POST['nonce'])
+      || wp_verify_nonce($_POST['nonce'], 'lbwp_ebics_assign_payment') === false) {
       wp_die('Unauthorized', 403);
     }
     // get the payment
-    $paymentId = $_POST['pid'];
+    $paymentId = isset($_POST['pid']) && is_scalar($_POST['pid'])
+      ? sanitize_text_field(wp_unslash($_POST['pid']))
+      : '';
     $payments = ArrayManipulation::forceArray(get_option('aboon_camtimports'));
 
     // "delete" the payment
@@ -98,7 +102,8 @@ class Ebics extends Component
    */
   public function assignPayment()
   {
-    if (!current_user_can('manage_woocommerce')) {
+    if (!current_user_can('manage_woocommerce') || !isset($_POST['nonce'])
+      || wp_verify_nonce($_POST['nonce'], 'lbwp_ebics_assign_payment') === false) {
       wp_die('Unauthorized', 403);
     }
     $orderId = intval($_POST['oId']);
@@ -108,11 +113,14 @@ class Ebics extends Component
     // update the payment and the payment status
     $payments[$paymentId]['matched'] = $orderId;
     $order = wc_get_order($orderId);
+    if (!($order instanceof WC_Order)) {
+      wp_die('Unknown order', 404);
+    }
     $order->payment_complete();
 
     // save it back to the db and return the link
     update_option('aboon_camtimports', $payments);
-    echo '<a href="' . $order->get_edit_order_url() . '">Bestellung #' . $orderId . '</a>';
+    echo '<a href="' . esc_url($order->get_edit_order_url()) . '">Bestellung #' . $orderId . '</a>';
     wp_die();
   }
 
@@ -127,6 +135,7 @@ class Ebics extends Component
         <h1>Abgleich von Bankzahlungs-Dateien</h1>
         <p>Der automatische Abgleich Ihrer Bank (EBICS) ist nicht aktiv. Sie können die Zahlungsdatei (camt.53) hochladen um Zahlungseingänge abzugleichen.</p>
         <form method="post" enctype="multipart/form-data">
+          ' . wp_nonce_field('lbwp_ebics_camt53_upload', '_wpnonce', true, false) . '
           <input type="file" name="ebics_camt53" />
           <input type="submit" value="Bankdatei hochladen" name="camt53_upload" class="button-primary" />
         </form>
@@ -167,12 +176,12 @@ class Ebics extends Component
     foreach ($payments as $id => $payment) {
       if ($payment['matched'] >= 0) {
         $html .= '
-          <tr data-id="' . $id . '">
-            <td>' . $payment['date'] . '</td>
-            <td>' . $payment['iban'] . '</td>
-            <td>' . number_format(($payment['amount'] / 100), 2) . ' ' . $payment['currency'] . '</td>
-            <td>' . $payment['reference'] . '</td>
-            <td>' . $payment['info'] . '</td>
+          <tr data-id="' . esc_attr($id) . '">
+            <td>' . esc_html($payment['date']) . '</td>
+            <td>' . esc_html($payment['iban']) . '</td>
+            <td>' . number_format(($payment['amount'] / 100), 2) . ' ' . esc_html($payment['currency']) . '</td>
+            <td>' . esc_html($payment['reference']) . '</td>
+            <td>' . esc_html($payment['info']) . '</td>
             <td>' . $this->getAttachingLink($id, $payment) . '</td>
           </tr>
         ';
@@ -188,12 +197,12 @@ class Ebics extends Component
     if ($payment['matched'] == 0) {
       return '
         <div class="attaching-actions">
-          <a href="#link_' . $id . '" class="aboon-match-payment" data-id="' . $id . '" data-amount="' . number_format(($payment['amount'] / 100), 2) . '">zuweisen</a> | 
-          <a href="#delete_' . $id . '" class="delete-row">löschen</a>
+          <a href="#link_' . esc_attr($id) . '" class="aboon-match-payment" data-id="' . esc_attr($id) . '" data-amount="' . number_format(($payment['amount'] / 100), 2) . '">zuweisen</a> | 
+          <a href="#delete_' . esc_attr($id) . '" class="delete-row">löschen</a>
         </div>';
     }
 
-    return '<a href="' . get_edit_post_link($payment['matched']) . '">Bestellung #' . $payment['matched'] . '</a>';
+    return '<a href="' . esc_url(get_edit_post_link($payment['matched'])) . '">Bestellung #' . esc_html($payment['matched']) . '</a>';
   }
 
   /**
@@ -205,15 +214,26 @@ class Ebics extends Component
       return '';
     }
 
+    if (!current_user_can('administrator') || !isset($_POST['_wpnonce'])
+      || wp_verify_nonce($_POST['_wpnonce'], 'lbwp_ebics_camt53_upload') === false) {
+      return '';
+    }
+
     if ($_FILES['ebics_camt53']['error'] == 0) {
-      $file = File::getNewUploadFolder() . $_FILES['ebics_camt53']['name'];
+      // Never trust the client file name, only keep the base name of a safe file
+      $fileName = basename(sanitize_file_name($_FILES['ebics_camt53']['name']));
+      if (strlen($fileName) == 0 || File::hasUnsafeUploadExtension($fileName)) {
+        return '<div id="message" class="error notice"><p>Ungültige Datei.</p></div>';
+      }
+
+      $file = File::getNewUploadFolder() . $fileName;
       move_uploaded_file($_FILES['ebics_camt53']['tmp_name'], $file);
       $message = $this->importCamt53File($file);
       // Display a message if given
       if (isset($message['msg']) && isset($message['type'])) {
         return '
-          <div id="message" class="' . $message['type'] . ' notice">
-            <p>' . $message['msg'] . '</p>
+          <div id="message" class="' . esc_attr($message['type']) . ' notice">
+            <p>' . esc_html($message['msg']) . '</p>
           </div>
         ';
       }
@@ -319,6 +339,9 @@ class Ebics extends Component
   {
     $base = File::getResourceUri();
     wp_enqueue_script('auto-payment-info-js', $base . '/js/auto-payment-info.js', array('jquery'), LbwpCore::REVISION, true);
-    wp_localize_script('auto-payment-info-js', 'ajaxData', array('url' => admin_url('admin-ajax.php')));
+    wp_localize_script('auto-payment-info-js', 'ajaxData', array(
+      'url' => admin_url('admin-ajax.php'),
+      'nonce' => wp_create_nonce('lbwp_ebics_assign_payment'),
+    ));
   }
 }

@@ -59,27 +59,65 @@ class Import extends Component
    */
   public function init()
   {
+    // Only react when an import mode is actually requested
+    if (!isset($_GET['lbwpImport'])) {
+      return;
+    }
+
+    // The import is destructive, so only administrators may run it
+    if (!current_user_can('administrator')) {
+      wp_die(__('Keine Berechtigung für den Import.', 'lbwp'), '', array('response' => 403));
+    }
+
+    // Get the import mode
+    $this->mode = Strings::forceSlugString($_GET['lbwpImport']);
+    // Check if valid mode
+    if (!in_array($this->mode, self::MODES)) {
+      return;
+    }
+
+    $method = 'runMode' . ucfirst($this->mode);
+    if (!method_exists($this, $method)) {
+      return;
+    }
+
+    // Require a valid nonce, otherwise show the admin the valid import links
+    if (!isset($_GET['_wpnonce']) || !wp_verify_nonce($_GET['_wpnonce'], 'lbwp-import')) {
+      $this->printNonceHelp();
+      exit;
+    }
+
     // Preload some indizes for importing
     $this->beforeLoadingMaps();
     $this->loadAuthorMap();
     $this->loadPostMap();
     $this->afterLoadingMaps();
 
-    // Get the import mode
-    $this->mode = Strings::forceSlugString($_GET['lbwpImport']);
-    // Check if valid mode
-    if (isset($_GET['lbwpImport']) && in_array($this->mode, self::MODES)) {
-      $method = 'runMode' . ucfirst($this->mode);
-      set_time_limit(900);
-      if (method_exists($this, $method)) {
-        $this->beforeRunMode();
-        $this->$method();
-        $this->log('finished import');
-        $this->printLog();
-        $this->afterPrintLog();
-        exit;
+    set_time_limit(900);
+    $this->beforeRunMode();
+    $this->$method();
+    $this->log('finished import');
+    $this->printLog();
+    $this->afterPrintLog();
+    exit;
+  }
+
+  /**
+   * Prints the valid, nonce protected import links to the administrator
+   * @return void
+   */
+  protected function printNonceHelp()
+  {
+    echo '<h1>LBWP Import</h1>';
+    echo '<p>' . __('Bitte einen der folgenden Links verwenden, um den Import mit gültigem Nonce auszuführen:', 'lbwp') . '</p><ul>';
+    foreach (self::MODES as $mode) {
+      if (!method_exists($this, 'runMode' . ucfirst($mode))) {
+        continue;
       }
+      $url = wp_nonce_url(add_query_arg('lbwpImport', $mode), 'lbwp-import', '_wpnonce');
+      echo '<li><a href="' . esc_url($url) . '">' . esc_html($mode) . '</a></li>';
     }
+    echo '</ul>';
   }
 
   /**
@@ -286,10 +324,10 @@ class Import extends Component
     foreach ($authors as $key => $author) {
       $capabilities = WordPress::getDb()->get_var('
         SELECT meta_value FROM ' . $this->exportPrefix . 'usermeta
-        WHERE user_id = ' . $author['ID'] . '
+        WHERE user_id = ' . intval($author['ID']) . '
         AND meta_key = "' . $this->exportPrefix . 'capabilities"
       ');
-      $capabilities = unserialize($capabilities);
+      $capabilities = unserialize($capabilities, ['allowed_classes' => false]);
       if (is_array($capabilities) && count($capabilities) > 0) {
         $authors[$key]['user_role'] = array_keys($capabilities)[0];
         $authors[$key]['user_role'] = $this->maybeConvertOldSmkRoles($authors[$key]['user_role']);
@@ -316,7 +354,7 @@ class Import extends Component
   {
     return intval(WordPress::getDb()->get_var('
       SELECT COUNT(ID) FROM ' . $this->exportPrefix . 'posts
-      WHERE post_author = ' . $author['ID'] . '
+      WHERE post_author = ' . intval($author['ID']) . '
     ')) > 0;
   }
 
@@ -483,7 +521,7 @@ class Import extends Component
         if ($guidAfter != $oldAttachment['guid']) {
           $oldAttachment['guid'] = $guidAfter;
           $oldMeta['_wp_attached_file'] = Strings::replaceCommonFileChars($oldMeta['_wp_attached_file']);
-          $meta = unserialize($oldMeta['_wp_attachment_metadata']);
+          $meta = unserialize($oldMeta['_wp_attachment_metadata'], ['allowed_classes' => false]);
           if (is_array($meta)) {
             $meta['file'] = Strings::replaceCommonFileChars($meta['file']);
             $this->log('changed filename to ' . $meta['file']);
@@ -545,9 +583,13 @@ class Import extends Component
   protected function resolveAttachment($oldId)
   {
     // Get post_name of old attachment
+    $oldId = intval($oldId);
     $oldName = WordPress::getDb()->get_var('SELECT post_name FROM asposts WHERE ID = ' . $oldId);
     // Get new Id by post name
-    $newId = intval(WordPress::getDb()->get_var('SELECT ID FROM ' . self::PREFIX . 'posts WHERE post_name = "' . $oldName . '"'));
+    $db = WordPress::getDb();
+    $newId = intval($db->get_var($db->prepare('
+      SELECT ID FROM ' . self::PREFIX . 'posts WHERE post_name = %s
+    ', $oldName)));
     // Log if not attached
     if ($newId == 0) {
       $this->log('ERROR: Cannot find attachment for old ID ' . $oldId);
@@ -619,7 +661,7 @@ class Import extends Component
       if ($guidAfter != $attachment['guid']) {
         $attachment['guid'] = $guidAfter;
         $metadata[$oldId]['_wp_attached_file'] = Strings::replaceCommonFileChars($metadata[$oldId]['_wp_attached_file']);
-        $meta = unserialize($metadata[$oldId]['_wp_attachment_metadata']);
+        $meta = unserialize($metadata[$oldId]['_wp_attachment_metadata'], ['allowed_classes' => false]);
         if (is_array($meta)) {
           $meta['file'] = Strings::replaceCommonFileChars($meta['file']);
           $this->log('changed filename to ' . $meta['file']);
@@ -908,7 +950,7 @@ class Import extends Component
     foreach ($emptyMetas as $meta) {
       if (in_array($meta['meta_key'], $whitelist)) {
         $this->log('Deleting meta "' . $meta['meta_key'] . '"" with id: ' . $meta['meta_id']);
-        $db->query('DELETE FROM ' . $this->importPrefix . 'postmeta WHERE meta_id = ' . $meta['meta_id']);
+        $db->query('DELETE FROM ' . $this->importPrefix . 'postmeta WHERE meta_id = ' . intval($meta['meta_id']));
       }
     }
 
@@ -921,7 +963,7 @@ class Import extends Component
 
     foreach ($unresolvedMeta as $meta) {
       $this->log('Deleting unresolved meta with id: ' . $meta['meta_id']);
-      $db->query('DELETE FROM ' . $this->importPrefix . 'postmeta WHERE meta_id = ' . $meta['meta_id']);
+      $db->query('DELETE FROM ' . $this->importPrefix . 'postmeta WHERE meta_id = ' . intval($meta['meta_id']));
     }
   }
 
@@ -939,7 +981,7 @@ class Import extends Component
   protected function printLog()
   {
     echo '<pre>';
-    echo implode(PHP_EOL, $this->log);
+    echo esc_html(implode(PHP_EOL, $this->log));
     echo '</pre>';
   }
 }

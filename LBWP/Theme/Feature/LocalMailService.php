@@ -83,6 +83,11 @@ class LocalMailService
   protected function __construct($options)
   {
     $this->config = array_merge($this->config, $options);
+    // Prefer the salt from wp-config (LOCALMAIL_UNSUBSCRIBE_SALT), the hardcoded one is a legacy fallback
+    // Note: changing the salt invalidates already sent lm_unsub links, that is accepted
+    if (defined('LOCALMAIL_UNSUBSCRIBE_SALT') && strlen(LOCALMAIL_UNSUBSCRIBE_SALT) > 0) {
+      $this->config['unsubscribeSalt'] = LOCALMAIL_UNSUBSCRIBE_SALT;
+    }
   }
 
   /**
@@ -159,7 +164,9 @@ class LocalMailService
 
     // Display Email content in a new tab
     if(isset($_GET['email']) && is_user_logged_in() && current_user_can('manage_options')){
-      echo '<div style="width: 90%; max-width: 560px; margin: 6rem auto;">' . get_post_meta($_GET['post'], 'lbwp-mail-distributor-history', true)[$_GET['email']]['content'] . '</div>';
+      $history = get_post_meta(intval($_GET['post']), 'lbwp-mail-distributor-history', true);
+      $content = is_array($history) && isset($history[$_GET['email']]['content']) ? $history[$_GET['email']]['content'] : '';
+      echo '<div style="width: 90%; max-width: 560px; margin: 6rem auto;">' . wp_kses_post($content) . '</div>';
       exit;
     }
   }
@@ -291,10 +298,17 @@ class LocalMailService
     if (isset($data['attachments']) && is_array($data['attachments']) && count($data['attachments'])) {
       $folder = File::getNewUploadFolder();
       foreach ($data['attachments'] as $filename => $base64) {
-        $attachmentNames[] = $filename;
-        $filePath = $folder . $filename;
+        // The filename comes from a mail header and is attacker controlled:
+        // strip any directory information and unsafe characters to prevent traversal
+        $safeName = preg_replace('/[^A-Za-z0-9\-\_\.]/', '_', basename(str_replace('\\', '/', (string)$filename)));
+        if ($safeName === '' || in_array($safeName, ['.', '..'], true) || File::hasUnsafeUploadExtension($safeName)) {
+          continue;
+        }
+
+        $attachmentNames[] = $safeName;
+        $filePath = $folder . $safeName;
         file_put_contents($filePath, base64_decode($base64));
-        $mail->addAttachment($filePath, $filename);
+        $mail->addAttachment($filePath, $safeName);
       }
     }
 
@@ -529,15 +543,15 @@ class LocalMailService
             $attachments = '';
             if(!empty($entry['attachments'])){
               foreach($entry['attachments'] as $attachment){
-                $attachments .= '<p>' . $attachment . '</p>';
+                $attachments .= '<p>' . esc_html($attachment) . '</p>';
               }
             }
 
             $historyHtml .= '<tr>
               <td>' . date('H:i d.m.Y', $time) . '</td>
-              <td>' . $entry['sender'] . '</td>
-              <td>' . $entry['subject'] . '</td>
-              <td><a href="/wp-admin/post.php?post=' . $postId . '&email=' . $time . '" target="_blank">Inhalt ansehen</a></td>
+              <td>' . esc_html($entry['sender']) . '</td>
+              <td>' . esc_html($entry['subject']) . '</td>
+              <td><a href="/wp-admin/post.php?post=' . intval($postId) . '&email=' . intval($time) . '" target="_blank">Inhalt ansehen</a></td>
               <td>' . $attachments . '</td>
             </tr>';
           }
@@ -684,34 +698,49 @@ class LocalMailService
     return $html;
   }
 
-  public function handleAddRow(){
-    if(isset($_POST['list-add-row'])){
-      $postId = $this->getCurrentPostId();
-      $emailFieldKey = get_post_meta($postId, 'email', true);
-      $emailField = strtolower($_POST['list-add_' . $emailFieldKey]);
+  /**
+   * Adds a row to a static list, submitted from the list table in the post edit screen
+   * @return void
+   */
+  public function handleAddRow()
+  {
+    if (!isset($_POST['list-add-row'])) {
+      return;
+    }
 
-      if(Strings::checkEmail($emailField)){
-        $entry = array();
+    $postId = $this->getCurrentPostId();
+    // Only users who may edit the list and with a valid nonce may add entries
+    if (!current_user_can('edit_post', $postId)
+      || !isset($_POST['list-add-nonce'])
+      || wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['list-add-nonce'])), 'lbwp_static_list_add_row') === false) {
+      unset($_POST['list-add-row']);
+      return;
+    }
 
-        foreach($_POST as $key => $postData){
-          if(!Strings::startsWith($key, 'list-add_')){
-            continue;
-          }
+    $emailFieldKey = get_post_meta($postId, 'email', true);
+    $emailField = strtolower($_POST['list-add_' . $emailFieldKey]);
 
-          $field = str_replace('list-add_', '', $key);
+    if(Strings::checkEmail($emailField)){
+      $entry = array();
 
-          $entry[$field] = $postData;
+      foreach($_POST as $key => $postData){
+        if(!Strings::startsWith($key, 'list-add_')){
+          continue;
         }
 
-        $fields = get_post_meta($postId, 'list-data', true);
-        $fields = !is_array($fields) ? array() : $fields;
-        $fields[md5($emailField)] = $entry;
+        $field = str_replace('list-add_', '', $key);
 
-        update_post_meta($postId, 'list-data', $fields);
+        $entry[$field] = $postData;
       }
 
-      unset($_POST['list-add-row']);
+      $fields = get_post_meta($postId, 'list-data', true);
+      $fields = !is_array($fields) ? array() : $fields;
+      $fields[md5($emailField)] = $entry;
+
+      update_post_meta($postId, 'list-data', $fields);
     }
+
+    unset($_POST['list-add-row']);
   }
 
   /**
@@ -1066,16 +1095,16 @@ class LocalMailService
     // Create fields for manual adding when static list
     $addRowHtml = '';
     if(get_post_meta($listId, 'list-type', true) === 'static'){
-      $addRowHtml = '<tr><td>&nbsp;</td>';
+      $addRowHtml = '<tr><td><input type="hidden" name="list-add-nonce" value="' . esc_attr(wp_create_nonce('lbwp_static_list_add_row')) . '" />&nbsp;</td>';
       foreach ($fields as $key => $field) {
-        $addRowHtml .= '<td><input type="text" name="list-add_' . $field . '" placeholder="' . $field . '"></td>';
+        $addRowHtml .= '<td><input type="text" name="list-add_' . esc_attr($field) . '" placeholder="' . esc_attr($field) . '"></td>';
       }
       $addRowHtml .= '<td><input type="submit" name="list-add-row" class="button button-primary button-small" value="+"></td></tr>';
     }
 
     // Create table headings
     foreach ($fields as $field) {
-      $html .= '<th>' . $field . '</th>';
+      $html .= '<th>' . esc_html($field) . '</th>';
     }
 
     $html .= '<th>&nbsp;</th></tr>';
@@ -1084,21 +1113,21 @@ class LocalMailService
       $userLink = ++$rowId;
       $deletable = true;
       if (isset($record['userid']) && $record['userid'] > 0) {
-        $userLink = '<a href="/wp-admin/user-edit.php?user_id=' . $record['userid'] . '"><span class="dashicons dashicons-edit"></span></a>';
+        $userLink = '<a href="/wp-admin/user-edit.php?user_id=' . intval($record['userid']) . '"><span class="dashicons dashicons-edit"></span></a>';
         $deletable = false;
       }
       $html .= '<tr>';
-      $html .= '<td data-key="' . $key . '">' . $userLink . '</td>';
+      $html .= '<td data-key="' . esc_attr($key) . '">' . $userLink . '</td>';
       $record['optin'] = (isset($record['optin'])) ? $record['optin'] : 0;
       $countCells = 0;
       foreach ($fields as $field) {
         if ($countFields >= ++$countCells) {
-          $html .= '<td>' . $record[$field] . '</td>';
+          $html .= '<td>' . esc_html($record[$field]) . '</td>';
         }
       }
       if ($deletable) {
         $html .= '
-          <td data-id="' . $key . '" data-list="' . $listId . '">
+          <td data-id="' . esc_attr($key) . '" data-list="' . intval($listId) . '">
             <a href="javascript:void(0)" class="remove-static-list-entry dashicons dashicons-trash"></a>
           </td>
         ';
@@ -1123,18 +1152,18 @@ class LocalMailService
       $html .= '<th>ID</th>';
       $html .= '<th>Abmeldung per</th>';
       foreach ($fields as $field) {
-        $html .= '<th>' . $field . '</th>';
+        $html .= '<th>' . esc_html($field) . '</th>';
       }
       $html .= '</tr>';
 
       foreach ($unsubscribes as $key => $record) {
         $html .= '<tr>';
-        $html .= '<td data-key="' . $key . '">' . (++$rowId) . '</td>';
+        $html .= '<td data-key="' . esc_attr($key) . '">' . (++$rowId) . '</td>';
         $html .= '<td>' . Date::getTime(Date::EU_DATETIME, $record['timestamp']) . '</td>';
         $countCells = 0;
         foreach ($record as $field) {
           if ($countFields >= ++$countCells) {
-            $html .= '<td>' . $field . '</td>';
+            $html .= '<td>' . esc_html($field) . '</td>';
           }
         }
         $html .= '</tr>';
@@ -1147,13 +1176,15 @@ class LocalMailService
     $html .= '
       <script type="text/javascript">
         jQuery(function() {
+          var staticListNonce = \'' . wp_create_nonce('lbwp_static_list_delete') . '\';
           jQuery(".remove-static-list-entry").on("click", function() {
             if (confirm("Eintrag wirklich löschen?")) {
               var row = jQuery(this).parent();
               var data = {
                 action : "deleteStaticListEntry",
                 listId : row.data("list"),
-                entryKey : row.data("id")
+                entryKey : row.data("id"),
+                nonce : staticListNonce
               }
               
               jQuery.post(ajaxurl, data);
@@ -1172,9 +1203,16 @@ class LocalMailService
   public function deleteStaticListEntry()
   {
     $found = false;
-    $key = Strings::forceSlugString($_POST['entryKey']);
-    $listId = intval($_POST['listId']);
+    $listId = intval($_POST['listId'] ?? 0);
 
+    // Only users who may edit the list and with a valid nonce may delete entries
+    if (!current_user_can('edit_post', $listId)
+      || !isset($_POST['nonce']) || wp_verify_nonce($_POST['nonce'], 'lbwp_static_list_delete') === false
+      || !isset($_POST['entryKey'])) {
+      WordPress::sendJsonResponse(array('success' => false, 'list' => $listId, 'key' => ''));
+    }
+
+    $key = Strings::forceSlugString($_POST['entryKey']);
     $listData = $this->getListData($listId);
     // Remove the entry if found
     if (isset($listData[$key])) {
@@ -1378,7 +1416,7 @@ class LocalMailService
       $listId = intval($listId);
       $recordHash = md5($this->config['unsubscribeSalt'] . $recordId);
       // Unsubscribe, if check is valid and list is valid
-      if ($recordHash == $checkId) {
+      if (hash_equals($recordHash, (string) $checkId)) {
         if ($preValidListId === 'auto') {
           $this->unsubscribeAutomationsByUrlParams($recordId);
         } else if ($listId > 0) {
@@ -1819,13 +1857,25 @@ class LocalMailService
   {
     $flag = Multilang::isActive() ? Multilang::getCurrentLang() : 'de';
     $url = $this->config['doubleOptInUrl_' . $flag];
-    $url = Strings::attachParam('lms-subscribe', base64_encode(json_encode($data)), $url);
+    $payload = base64_encode(json_encode($data));
+    $url = Strings::attachParam('lms-subscribe', $payload, $url);
+    $url = Strings::attachParam('lms-sig', self::getDoubleOptinSignature($payload), $url);
     // If the url doesn't start with http, add it
     if (!Strings::startsWith($url, 'http')) {
       $url = get_bloginfo('url') . '/' . $url;
     }
 
     return $url;
+  }
+
+  /**
+   * Build the signature for a double optin payload, so forged optin links can be rejected
+   * @param string $payload the base64 encoded optin data
+   * @return string the hmac signature
+   */
+  protected static function getDoubleOptinSignature($payload)
+  {
+    return hash_hmac('sha256', $payload, wp_salt('auth'));
   }
 
   /**
@@ -1861,10 +1911,21 @@ class LocalMailService
   public function checkDoubleOptInSubscription()
   {
     if (isset($_GET['lms-subscribe'])) {
-      $data = json_decode(base64_decode($_GET['lms-subscribe']), true);
+      $payload = (string) $_GET['lms-subscribe'];
+      $signature = isset($_GET['lms-sig']) ? (string) $_GET['lms-sig'] : '';
+
+      // Reject forged or unsigned optin links
+      if (!hash_equals(self::getDoubleOptinSignature($payload), $signature)) {
+        return;
+      }
+
+      $data = json_decode(base64_decode($payload), true);
+      if (!is_array($data)) {
+        return;
+      }
 
       // Check for minimum data to be given for a loose optin in a csv list
-      if (intval($data['listId']) > 0 && strlen($data['recordId']) > 0 && Strings::checkEmail($data['email'])) {
+      if (intval($data['listId']) > 0 && strlen((string) $data['recordId']) > 0 && Strings::checkEmail($data['email'])) {
         $recordId = $data['recordId']; unset($data['recordId']);
         $listId = $data['listId']; unset($data['listId']);
         // Now just subscribe that user with given data

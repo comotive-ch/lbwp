@@ -53,10 +53,14 @@ class Shortcodes extends \LBWP\Module\Base
     }
 
     if (isset($args[2])) {
-      $code = $args[2];
+      $code = intval($args[2]);
     }
     if (isset($args['code'])) {
-      $code = $args['code'];
+      $code = intval($args['code']);
+    }
+    // Only proper redirect status codes are allowed
+    if ($code < 300 || $code > 399) {
+      $code = 301;
     }
 
     // Declare the redirect as ready to executed
@@ -75,8 +79,34 @@ class Shortcodes extends \LBWP\Module\Base
       $url = str_replace('&amp;', '&', $url);
       $url = str_replace('&#038;', '&', $url);
 
+      // Only redirect to this site itself, otherwise the shortcode is an open redirector
+      if (!$this->isForwardTargetAllowed($url)) {
+        return;
+      }
+
       header('Location: ' . $url, null, $code);
       exit;
     }
+  }
+
+  /**
+   * Tells whether a forward target is allowed: a relative path of this site or an
+   * absolute http(s) url pointing back to this site, blocks open redirect abuse
+   * @param string $url the redirect target
+   * @return bool true if the target may be used
+   */
+  protected function isForwardTargetAllowed($url)
+  {
+    // Protocol relative urls and header injection attempts are never allowed
+    if (str_starts_with($url, '//') || strpbrk($url, "\r\n") !== false) {
+      return false;
+    }
+
+    $parts = wp_parse_url($url);
+    if (!isset($parts['host'])) {
+      return !isset($parts['scheme']);
+    }
+
+    return in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true);
   }
 }

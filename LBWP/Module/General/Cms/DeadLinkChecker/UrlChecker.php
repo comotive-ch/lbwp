@@ -54,20 +54,42 @@ class UrlChecker
    */
   public function checkAll(array $urls)
   {
-    $results = $this->runMulti($urls, true);
+    $checkable = [];
+    $results = [];
+
+    // Only fetch validated public http(s) urls, internal and reserved hosts are blocked
+    foreach ($urls as $hash => $url) {
+      if (wp_http_validate_url($url) === false) {
+        $results[$hash] = [
+          'code' => 0,
+          'errno' => 0,
+          'error' => 'url rejected: not a valid public http(s) address',
+          'final_url' => '',
+          'redirects' => 0,
+        ];
+        continue;
+      }
+      $checkable[$hash] = $url;
+    }
+
+    if (count($checkable) === 0) {
+      return $results;
+    }
+
+    $multiResults = $this->runMulti($checkable, true);
 
     $retry = [];
-    foreach ($results as $hash => $result) {
+    foreach ($multiResults as $hash => $result) {
       if (in_array($result['code'], self::GET_RETRY_CODES)) {
-        $retry[$hash] = $urls[$hash];
+        $retry[$hash] = $checkable[$hash];
       }
     }
 
     if (count($retry) > 0) {
-      $results = array_merge($results, $this->runMulti($retry, false));
+      $multiResults = array_merge($multiResults, $this->runMulti($retry, false));
     }
 
-    return $results;
+    return array_merge($results, $multiResults);
   }
 
   /**
@@ -150,6 +172,8 @@ class UrlChecker
     curl_setopt_array($handle, [
       CURLOPT_FOLLOWLOCATION => true,
       CURLOPT_MAXREDIRS => 5,
+      CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+      CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
       CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT,
       CURLOPT_TIMEOUT => self::TIMEOUT,
       CURLOPT_USERAGENT => self::USER_AGENT,

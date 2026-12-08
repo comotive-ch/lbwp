@@ -11,6 +11,10 @@ use LBWP\Util\Strings;
 class DevTools extends \LBWP\Module\Base
 {
   /**
+    * @var string nonce action for the file compression form
+    */
+  const COMPRESS_NONCE = 'lbwp_devtools_compress';
+  /**
    * @var array the paths that can be searched for minimizeable files
    */
   protected $paths = array(
@@ -121,7 +125,9 @@ class DevTools extends \LBWP\Module\Base
   protected function compressFiles()
   {
     $html = '';
-    if (isset($_POST['compressFiles']) && current_user_can('administrator') && is_array($_POST['compressedFiles'])) {
+    $hasValidNonce = isset($_POST['_wpnonce'])
+      && wp_verify_nonce($_POST['_wpnonce'], self::COMPRESS_NONCE) !== false;
+    if (isset($_POST['compressFiles']) && current_user_can('administrator') && $hasValidNonce && is_array($_POST['compressedFiles'] ?? null)) {
       foreach ($_POST['compressedFiles'] as $file) {
         $file = wp_unslash($file);
         // Only allow existing css/js files within the configured search paths
@@ -248,7 +254,7 @@ class DevTools extends \LBWP\Module\Base
 
         $html .= '
           <tr>
-            <td>' . $displayFile . '</td>
+            <td>' . esc_html($displayFile) . '</td>
             <td>' . $fileSize . ' KB</td>
             <td>' . $minFileState . '</td>
             <td>' . $fileSizeMin . '</td>
@@ -271,7 +277,10 @@ class DevTools extends \LBWP\Module\Base
 
     $html .= '
       </tbody></table>
-      <p><input type="submit" name="compressFiles" class="button-primary" value="Dateien komprimieren" /></p>
+      <p>
+        ' . wp_nonce_field(self::COMPRESS_NONCE, '_wpnonce', true, false) . '
+        <input type="submit" name="compressFiles" class="button-primary" value="Dateien komprimieren" />
+      </p>
       </form>
     ';
     return $html;
@@ -284,7 +293,7 @@ class DevTools extends \LBWP\Module\Base
   protected function getCheckbox($file)
   {
     return '
-      <input type="checkbox" name="compressedFiles[]" value="' . $file . '" checked="checked" />
+      <input type="checkbox" name="compressedFiles[]" value="' . esc_attr($file) . '" checked="checked" />
     ';
   }
 

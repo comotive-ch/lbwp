@@ -184,6 +184,7 @@ var FocusPointBackend = {
 		// Set the data array to be sent back to the server
 		var data = {
 			action : 'saveFocuspointMeta',
+			nonce : lbwpFocuspointBackend.nonce,
 			attachmentId : attId,
 			focusX : jQuery('#focuspointX').val(),
 			focusY : jQuery('#focuspointY').val(),

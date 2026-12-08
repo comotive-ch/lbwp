@@ -276,6 +276,14 @@ class OutputFilter extends \LBWP\Module\Base
 
       // Make local path
       $filepath = ABSPATH . str_replace($domain, '', $match[2]);
+      // stristr() matches the domain anywhere in the url, the resolved path must stay
+      // inside abspath or the url could traverse out of the installation
+      $realPath = realpath($filepath);
+      $realBase = realpath(ABSPATH);
+      if ($realPath === false || $realBase === false
+        || ($realPath !== $realBase && !str_starts_with($realPath, $realBase . DIRECTORY_SEPARATOR))) {
+        return $match[0];
+      }
       // Save normal file path as asset source
       $this->assets[$extension][] = array(
         'source' => $filepath,
@@ -320,18 +328,18 @@ class OutputFilter extends \LBWP\Module\Base
     $lines = array();
     // Facebook page id, for better statistics / insights
     if (strlen($this->config['HeaderFooterFilter:FbPageId']) > 0) {
-      $lines[] = '<meta property="fb:page_id" content="' . $this->config['HeaderFooterFilter:FbPageId'] . '" />';
+      $lines[] = '<meta property="fb:page_id" content="' . esc_attr($this->config['HeaderFooterFilter:FbPageId']) . '" />';
     }
 
     // Google Site Verification (for webmaster tools and other fancy google stuff)
     if (strlen($this->config['HeaderFooterFilter:GoogleSiteVerification']) > 0) {
-      $lines[] = '<meta name="google-site-verification" content="' . $this->config['HeaderFooterFilter:GoogleSiteVerification'] . '" />';
+      $lines[] = '<meta name="google-site-verification" content="' . esc_attr($this->config['HeaderFooterFilter:GoogleSiteVerification']) . '" />';
     }
 
     // Set browser color if possible
     if (strlen($this->config['Various:BrowserColor']) > 0) {
-      $lines[] = '<meta name="msapplication-TileColor" content="' . $this->config['Various:BrowserColor'] . '">';
-      $lines[] = '<meta name="theme-color" content="' . $this->config['Various:BrowserColor'] . '">';
+      $lines[] = '<meta name="msapplication-TileColor" content="' . esc_attr($this->config['Various:BrowserColor']) . '">';
+      $lines[] = '<meta name="theme-color" content="' . esc_attr($this->config['Various:BrowserColor']) . '">';
     }
 
     // Other unchecked html/css/js stuff
@@ -395,8 +403,8 @@ class OutputFilter extends \LBWP\Module\Base
     $script =
       "<script>
         // Provide Opt Out function and actual opt out via documented window method
-        var lbwpGaProperty = '" . $this->config['HeaderFooterFilter:GoogleAnalyticsId'] . "';
-        var lbwpGtProperty = '" . $this->config['HeaderFooterFilter:GoogleTagmanagerId'] . "';
+        var lbwpGaProperty = '" . esc_js($this->config['HeaderFooterFilter:GoogleAnalyticsId']) . "';
+        var lbwpGtProperty = '" . esc_js($this->config['HeaderFooterFilter:GoogleTagmanagerId']) . "';
         var lbwpTrackingDisabler = 'ga-disable-v$cookieVersion-' + lbwpGaProperty;
         var trackingActive = document.cookie.indexOf(lbwpTrackingDisabler) !== -1;
         var lbwpTrackingDisableMsg = trackingActive ? 
@@ -457,24 +465,24 @@ class OutputFilter extends \LBWP\Module\Base
       global $post;
       echo '<meta property="og:type" content="article" />' . PHP_EOL;
       // the title, article title or page title
-      echo '<meta property="og:title" content="' . single_post_title('', false) . '" />' . PHP_EOL;
+      echo '<meta property="og:title" content="' . esc_attr(single_post_title('', false)) . '" />' . PHP_EOL;
       // description, get the excerpt or first 200 chars of content
       $description = strip_tags(get_the_excerpt());
       if (strlen($description) > 0) {
-        echo '<meta property="og:description" content="' . $description . '" />' . PHP_EOL;
+        echo '<meta property="og:description" content="' . esc_attr($description) . '" />' . PHP_EOL;
       } else {
         $description = apply_filters('the_content', $post->post_content);
         $description = Strings::chopString(strip_tags($description), 200, true);
-        echo '<meta property="og:description" content="' . $description . '" />' . PHP_EOL;
+        echo '<meta property="og:description" content="' . esc_attr($description) . '" />' . PHP_EOL;
       }
       // get the post thumbnail if possible
       $attId = get_post_thumbnail_id($post->ID);
       $attachmentUrl = wp_get_attachment_image_src($attId, 'large');
       if (Strings::isURL($attachmentUrl[0])) {
-        echo '<meta property="og:image" content="' . $attachmentUrl[0] . '" />' . PHP_EOL;
+        echo '<meta property="og:image" content="' . esc_url($attachmentUrl[0]) . '" />' . PHP_EOL;
       }
       // the permalink
-      echo '<meta property="og:url" content="' . get_permalink($post->ID) . '" />' . PHP_EOL;
+      echo '<meta property="og:url" content="' . esc_url(get_permalink($post->ID)) . '" />' . PHP_EOL;
     }
   }
 

@@ -597,16 +597,12 @@ class CleanUp extends \LBWP\Module\Base
   {
     // maybe login
     if (isset($_POST['trylogin'])) {
-      if (is_string($_POST['userName']) && is_string($_POST['userPass']) && hash_equals(Core::USER_KEY, $_POST['userName']) && hash_equals((string) Core::USER_PASS, $_POST['userPass'])) {
-        Cookie::set('lbwp-superlogin', md5(Core::USER_PASS) . md5(Core::USER_KEY));
-        $this->reloadSuperLogin();
-      }
-      if ($_POST['userName'] == 'comotive' && wp_get_current_user()->user_login == 'comotive') {
-        Cookie::set('lbwp-superlogin', md5(Core::USER_PASS) . md5(Core::USER_KEY));
-        $this->reloadSuperLogin();
-      }
-      if ($_POST['userName'] == 'wesign' && wp_get_current_user()->user_login == 'wesign') {
-        Cookie::set('lbwp-superlogin', md5(Core::USER_PASS) . md5(Core::USER_KEY));
+      check_admin_referer('lbwp_superlogin', '_wpnonce');
+      // Only the comotive and wesign maintenance accounts may activate the superlogin,
+      // and only while they are logged in with a real WordPress session
+      $userName = isset($_POST['userName']) ? (string) $_POST['userName'] : '';
+      if (in_array($userName, ['comotive', 'wesign'], true) && wp_get_current_user()->user_login === $userName) {
+        Cookie::set('lbwp-superlogin', Core::createSuperloginToken());
         $this->reloadSuperLogin();
       }
     }
@@ -672,19 +668,15 @@ class CleanUp extends \LBWP\Module\Base
    */
   public function loginForm()
   {
-    $hash = 'd6g483jd8743zt9ohg2oi4zt93houefhvgkjweho2iz0fvoe54nto2z6o4igou3gv89be40ufh9724hg9';
     // Logged in text
     $loggedIn = $features = '';
     if (Core::isSuperlogin()) {
       $loggedIn = '
-				Du wurdest erfolgreich eingeloggt.
+				Du wurdest erfolgreich eingeloggt (gültig für 5 Minuten).
 				<a href="' . get_admin_url() . 'tools.php?page=superlogin&superlogout">Logout</a>.
 		  ';
       $features = '
         <h3>Admin Funktionen</h3>
-        <p>
-          <a href="/wp-content/plugins/lbwp/views/cron/passwd.php?hash=' . $hash . '" class="button" target="_blank">Login Token generieren</a>
-        </p>
         <h3>Debug Funktionen</h3>
         Session: ' . htmlspecialchars(Strings::getVarDump($_SESSION), ENT_QUOTES | ENT_SUBSTITUTE) . '
         Server: ' . htmlspecialchars(Strings::getVarDump($_SERVER), ENT_QUOTES | ENT_SUBSTITUTE) . '
@@ -698,6 +690,7 @@ class CleanUp extends \LBWP\Module\Base
 				<h2>Erweiterte Rechte aktivieren</h2>
 				' . $loggedIn . '
 				<form action="' . get_admin_url() . 'tools.php?page=superlogin" method="post">
+					' . wp_nonce_field('lbwp_superlogin', '_wpnonce', true, false) . '
 					<table>
 						<tr>
 							<td width="120">Benutzername</td>

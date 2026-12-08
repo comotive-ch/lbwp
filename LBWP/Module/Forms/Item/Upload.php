@@ -238,14 +238,22 @@ class Upload extends Base
 
       // Loop trough files to move them to our new folder
       $folder = File::getNewUploadFolder();
+      $maxbytes = (isset($args['maxsize']) ? intval($args['maxsize']) : 0) * 1024 * 1024;
       foreach ($_FILES[$fileKey]['name'] as $key => $name) {
+        // Strip directory information, as the file names are user controlled
+        $name = basename(str_replace('\\', '/', (string)$name));
         Strings::alphaNumLowFiles($name);
         // Make the name more unique
         $name = 'upl' . Strings::getRandom(6) . '--' . $name;
         $localFile = $folder . strtolower($name);
         $ext = str_replace('.', '', File::getExtension($localFile));
         // First, check if its a valid filename
-        if (!in_array($ext, $fileTypes)) {
+        if (!in_array($ext, $fileTypes) || File::hasUnsafeUploadExtension($localFile)) {
+          continue;
+        }
+
+        // Check the size limit, if configured
+        if ($maxbytes > 0 && $maxbytes < filesize($_FILES[$fileKey]['tmp_name'][$key])) {
           continue;
         }
 
@@ -315,8 +323,20 @@ class Upload extends Base
    */
   public static function handleNewFile($result)
   {
+    // Require a valid form nonce, the same mechanism that guards form submissions.
+    // The nonce is fetched by the frontend js, so blind cross site uploads are blocked.
+    $nonce = isset($_POST['formNonce']) ? (string)$_POST['formNonce'] : '';
+    if (strlen($nonce) === 0 || wp_cache_get($nonce, 'LbwpForm') != 1) {
+      $result['message'] = __('Ihre Sitzung ist abgelaufen. Bitte laden Sie die Seite neu.', 'lbwp');
+      return $result;
+    }
+
     // Get the config, we need it to proceed
-    list($type, $formId, $fieldId) = explode('::', $_POST['cfgKey']);
+    $parts = explode('::', isset($_POST['cfgKey']) ? (string)$_POST['cfgKey'] : '');
+    if (count($parts) !== 3) {
+      return $result;
+    }
+    list($type, $formId, $fieldId) = $parts;
     // Get the forms main instance to get the handler
     $forms = LbwpCore::getModule('Forms');
     /** @var FormHandler $handler */

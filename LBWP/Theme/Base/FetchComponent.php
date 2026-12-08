@@ -71,7 +71,7 @@ abstract class FetchComponent extends Component
 
         if (isset($urls[$language])) {
           // fetch the html of the section
-          $sectionContent = Fetch::getContent($urls[$language], $this->ignore404, $this->useProxy);
+          $sectionContent = Fetch::neutralizePhpTags(Fetch::getContent($urls[$language], $this->ignore404, $this->useProxy));
 
           // do not abort, unless a fetch filter returns false
           $abort = false;

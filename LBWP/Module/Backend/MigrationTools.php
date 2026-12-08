@@ -208,12 +208,13 @@ class MigrationTools extends \LBWP\Module\Base
         <script type="text/javascript">
           var attachmentFixPage = 1;
           var attachmentsFixed = 0;
+          var attachmentFixNonce = \'' . wp_create_nonce('lbwp-migration-tools') . '\';
           jQuery("input[name=startAttachmentFixing]").on("click", function() {
             attachmentFixRun(attachmentFixPage);
           });
           
           function attachmentFixRun(nr) {
-            jQuery.ajax(ajaxurl + "?action=migrationToolsAttachmentFixing&page=" + nr, { complete : function(response) {
+            jQuery.ajax(ajaxurl + "?action=migrationToolsAttachmentFixing&page=" + nr + "&_migrationnonce=" + attachmentFixNonce, { complete : function(response) {
               var container = jQuery(".attachment-fixing-results");
               response = response.responseJSON;
               // Print for the developer to see what happens
@@ -454,7 +455,7 @@ class MigrationTools extends \LBWP\Module\Base
    */
   protected function hasValidNonce()
   {
-    return isset($_POST['_migrationnonce']) && wp_verify_nonce($_POST['_migrationnonce'], 'lbwp-migration-tools');
+    return isset($_REQUEST['_migrationnonce']) && wp_verify_nonce($_REQUEST['_migrationnonce'], 'lbwp-migration-tools');
   }
 
   /**
@@ -491,7 +492,8 @@ class MigrationTools extends \LBWP\Module\Base
    */
   public function processAttachmentFixing()
   {
-    if (!LbwpCore::isSuperlogin()) {
+    // Destructive migration: superlogin session, administrator capability and valid nonce
+    if (!LbwpCore::isSuperlogin() || !current_user_can('administrator') || !$this->hasValidNonce()) {
       WordPress::sendJsonResponse(array('files' => array(), 'checked' => 0));
     }
 

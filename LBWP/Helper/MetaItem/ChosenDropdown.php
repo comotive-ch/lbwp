@@ -146,7 +146,7 @@ class ChosenDropdown
 
     // convert array to object recursively
     $chosenArgumentsObject = json_decode(json_encode($chosenArguments), FALSE);
-    $chosenArgumentsJson = json_encode($chosenArgumentsObject);
+    $chosenArgumentsJson = json_encode($chosenArgumentsObject, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
 
     $html .= '
       <script>
@@ -284,6 +284,11 @@ class ChosenDropdown
    */
   public static function updateSortOrder()
   {
+    // Verify the nonce of the metabox helper script
+    if (!isset($_POST['nonce']) || wp_verify_nonce($_POST['nonce'], 'lbwp_chosen_sort_order') === false) {
+      wp_send_json_error(array('message' => 'Ungültige Anfrage'), 403);
+    }
+
     // Validate input data
     $pos = stripos($_POST['flag'], '_');
     $postId = intval(substr($_POST['flag'], 0, $pos));
@@ -336,12 +341,12 @@ class ChosenDropdown
         if (isset($items[$selectedValue]['data'])) {
           $data = $items[$selectedValue]['data'];
           foreach ($data as $dataKey => $dataValue) {
-            $dataAttributes .= ' data-' . $dataKey . '="' . $dataValue . '"';
+            $dataAttributes .= ' data-' . esc_attr($dataKey) . '="' . esc_attr($dataValue) . '"';
           }
         }
         // Only add if the selected value still exists in items
         if (isset($items[$selectedValue])) {
-          $options[$selectedValue] = '<option value="' . $selectedValue . '" selected="selected" ' . $dataAttributes . '>' . $title . '</option>';
+          $options[$selectedValue] = '<option value="' . esc_attr($selectedValue) . '" selected="selected" ' . $dataAttributes . '>' . esc_html($title) . '</option>';
         }
       }
     }
@@ -356,7 +361,7 @@ class ChosenDropdown
       if (isset($item['data'])) {
         $data = $item['data'];
         foreach ($data as $dataKey => $dataValue) {
-          $dataAttributes .= ' data-' . $dataKey . '="' . $dataValue . '"';
+          $dataAttributes .= ' data-' . esc_attr($dataKey) . '="' . esc_attr($dataValue) . '"';
         }
       }
 
@@ -366,12 +371,12 @@ class ChosenDropdown
       }
       if ($singleValue) {
         $selected = selected($itemValue, $value, false);
-        $options[$itemValue] = '<option value="' . $itemValue . '" ' . $selected . ' ' . $dataAttributes . '>' . $title . '</option>';
+        $options[$itemValue] = '<option value="' . esc_attr($itemValue) . '" ' . $selected . ' ' . $dataAttributes . '>' . esc_html($title) . '</option>';
       } else {
         if (is_array($itemValue) && in_array($itemValue, $value)) {
           continue;
         } else {
-          $options[$itemValue] = '<option value="' . $itemValue . '" ' . $dataAttributes . '>' . $title . '</option>';
+          $options[$itemValue] = '<option value="' . (is_array($itemValue) ? '' : esc_attr($itemValue)) . '" ' . $dataAttributes . '>' . esc_html($title) . '</option>';
         }
       }
     }

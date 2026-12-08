@@ -67,7 +67,9 @@ class GetResponse
 
     // Handle actual gr_ params in GET
     if (isset($_GET['gr_campaign']) && strlen($_GET['gr_campaign']) > 0) {
-      $this->createNewContact($_GET['gr_campaign'], $_GET['gr_email'], $_GET['gr_name']);
+      $email = isset($_GET['gr_email']) ? (string) $_GET['gr_email'] : '';
+      $name = isset($_GET['gr_name']) ? (string) $_GET['gr_name'] : '';
+      $this->createNewContact((string) $_GET['gr_campaign'], $email, $name);
     }
 
     // Have a cron call the api regularly, so the api key doesn't get inactive
@@ -84,6 +86,15 @@ class GetResponse
 
     // If we have everything needed
     if (strlen($listId) > 0 && Strings::checkEmail($email)) {
+      // Rate limit per ip, the endpoint is reachable without any authentication
+      $ip = isset($_SERVER['REMOTE_ADDR']) ? (string) $_SERVER['REMOTE_ADDR'] : '';
+      $rateLimitKey = 'lbwp_getresponse_contact_' . md5($ip);
+      $signups = intval(get_transient($rateLimitKey));
+      if (strlen($ip) > 0 && $signups >= 5) {
+        return;
+      }
+
+      set_transient($rateLimitKey, $signups + 1, HOUR_IN_SECONDS);
       $this->call('/contacts', 'POST', array(
         'name' => $name,
         'email' => $email,
@@ -124,10 +135,13 @@ class GetResponse
   public function call($endpoint, $type, $data)
   {
     $string = json_encode($data);
+    // The cookie jar goes into a temp file, never into the working directory
+    $cookieJar = tempnam(get_temp_dir(), 'lbwp-getresponse-');
     // The URL is set, try to get the contents with curl so we get HTTP Status too
     $options = array(
       CURLOPT_RETURNTRANSFER => true,
-      CURLOPT_SSL_VERIFYPEER => false, // do not verify ssl certificates (fails if they are self-signed)
+      CURLOPT_SSL_VERIFYPEER => true, // the api key is sent in a header, so verification is mandatory
+      CURLOPT_SSL_VERIFYHOST => 2,
       CURLOPT_HEADER => false,
       CURLOPT_FOLLOWLOCATION => true,
       CURLOPT_ENCODING => '',
@@ -136,7 +150,7 @@ class GetResponse
       CURLOPT_CONNECTTIMEOUT => 30,
       CURLOPT_TIMEOUT => 30,
       CURLOPT_MAXREDIRS => 10,
-      CURLOPT_COOKIEJAR => 'tempCookie',
+      CURLOPT_COOKIEJAR => $cookieJar,
       CURLOPT_POSTFIELDS => $data,
       CURLOPT_CUSTOMREQUEST => $type,
       CURLOPT_POSTFIELDS => $string,
@@ -151,6 +165,7 @@ class GetResponse
     curl_setopt_array($res, $options);
     $result = json_decode(curl_exec($res), true);
     curl_close($res);
+    @unlink($cookieJar);
 
     return $result;
   }

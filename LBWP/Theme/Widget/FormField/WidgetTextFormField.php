@@ -39,7 +39,7 @@ class WidgetTextFormField extends AbstractFormField
     $html = '
     <p>
         <label for="' . $this->getWidget()->get_field_id($this->getSlug()) . '">' . $this->getLabel() . '</label>
-        <input class="widefat" type="text" name="' . $this->getWidget()->get_field_name($this->getSlug()) . '" id="' . $this->getWidget()->get_field_id($this->getSlug()) . '" value="' . $value . '" />
+        <input class="widefat" type="text" name="' . $this->getWidget()->get_field_name($this->getSlug()) . '" id="' . $this->getWidget()->get_field_id($this->getSlug()) . '" value="' . esc_attr($value) . '" />
     </p>
     ';
     return $html;
