@@ -22,7 +22,7 @@ class PrintToPdf
    * @var array Contains all options for the breadcrumb
    */
   protected $options = array(
-    'apiKey' => 'H3CM2Yff0XwryukWJdB',
+    'apiKey' => '',
     'libraryVersion' => '1.3.0',
     'devDomainReplace' => '',
     'transferHtml' => false,

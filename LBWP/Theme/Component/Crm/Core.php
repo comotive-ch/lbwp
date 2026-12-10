@@ -3890,7 +3890,7 @@ class Core extends Component
     // Get the PDF stream from doc raptor
     $filename = Strings::forceSlugString($filename) . '.pdf';
     $config = \DocRaptor\Configuration::getDefaultConfiguration();
-    $config->setUsername(defined('DOCRAPTOR_API_KEY') ? DOCRAPTOR_API_KEY : 'H3CM2Yff0XwryukWJdB');
+    $config->setUsername(defined('DOCRAPTOR_API_KEY') ? DOCRAPTOR_API_KEY : '');
     $docraptor = new \DocRaptor\DocApi();
     $document = new \DocRaptor\Doc();
 

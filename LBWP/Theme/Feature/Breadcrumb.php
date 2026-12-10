@@ -482,13 +482,13 @@ class Breadcrumb
    */
   public function displayTitle($title)
   {
-    if ($this->options['title']['max_length'] == 0) {
-      echo esc_html($title);
-      return;
-    }
-    // if there is html in the title, skip too
+    // html titles (e.g. icon for home) are never chopped
     if (strpos($title, '<') !== false) {
       echo wp_kses_post($title);
+      return;
+    }
+    if ($this->options['title']['max_length'] == 0) {
+      echo esc_html($title);
       return;
     }
 

@@ -40,11 +40,8 @@ class ApiHelper
     $this->hostName = $host;
     $this->user = $user;
     $this->password = $password;
-    // Allow overriding the CSRF token via wp-config constant, the hardcoded value
-    // below is a legacy fallback until the token is rotated on the SAP side
-    $this->csrfToken = defined('SAP_BYD_CSRF_TOKEN') && strlen(SAP_BYD_CSRF_TOKEN) > 0
-      ? SAP_BYD_CSRF_TOKEN
-      : 'JTq1zEiJcGFiW68pkhtR0l27';
+    // Force overriding the CSRF token via wp-config constant, the hardcoded value
+    $this->csrfToken = defined('SAP_BYD_CSRF_TOKEN') && strlen(SAP_BYD_CSRF_TOKEN) > 0 ? SAP_BYD_CSRF_TOKEN : '';
   }
 
   /**

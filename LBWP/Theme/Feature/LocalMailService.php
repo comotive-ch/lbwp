@@ -56,7 +56,7 @@ class LocalMailService
     'mailServiceId' => 'localmail',
     'mailServiceConfig' => array(),
     'maxMailsPerSendPeriod' => 100,
-    'unsubscribeSalt' => '9t2hoeg24tgrhg'
+    'unsubscribeSalt' => ''
   );
 
   /**
@@ -83,8 +83,7 @@ class LocalMailService
   protected function __construct($options)
   {
     $this->config = array_merge($this->config, $options);
-    // Prefer the salt from wp-config (LOCALMAIL_UNSUBSCRIBE_SALT), the hardcoded one is a legacy fallback
-    // Note: changing the salt invalidates already sent lm_unsub links, that is accepted
+    // Prefer the salt from wp-config (LOCALMAIL_UNSUBSCRIBE_SALT)
     if (defined('LOCALMAIL_UNSUBSCRIBE_SALT') && strlen(LOCALMAIL_UNSUBSCRIBE_SALT) > 0) {
       $this->config['unsubscribeSalt'] = LOCALMAIL_UNSUBSCRIBE_SALT;
     }

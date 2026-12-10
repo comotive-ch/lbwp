@@ -17,6 +17,7 @@ use LBWP\Util\Multilang;
 use LBWP\Util\Strings;
 use LBWP\Util\WordPress;
 use LBWP\Module\General\Cms\SystemLog;
+use mysqli;
 use RuntimeException;
 
 /**
@@ -3026,14 +3027,35 @@ abstract class Filter extends ACFBase
   }
 
   /**
+   * Streams a two-column id query into a set keyed "first-second". One unbuffered query instead of
+   * LIMIT paging: pages over an unordered result can skip or repeat rows and offsets get slow on large tables.
+   * @param mysqli $sdb dedicated connection, an unbuffered result blocks it until freed
+   * @param string $sql query selecting exactly two id columns
+   * @return array set of "first-second" => true
+   */
+  protected function fetchProductMapPairs(mysqli $sdb, string $sql): array
+  {
+    $pairs = [];
+    $result = mysqli_query($sdb, $sql, MYSQLI_USE_RESULT);
+    if (!$result) {
+      return $pairs;
+    }
+
+    while ($row = mysqli_fetch_row($result)) {
+      $pairs[$row[0] . '-' . $row[1]] = true;
+    }
+    $result->free_result();
+
+    return $pairs;
+  }
+
+  /**
    * This rebuilds the prod_map connecting product ids with property ids
    * It build and sustains a whole table for fast access in the filter
    */
   public function buildProductMap()
   {
     // Do two querys to get data basics as fast as possible
-    $source = array();
-    $target = array();
     $db = WordPress::getDb();
 
     // Make sure to create or update our temp table
@@ -3065,48 +3087,13 @@ abstract class Filter extends ACFBase
     }
 
     $sdb = mysqli_connect(DB_HOST, DB_USER, DB_PASSWORD, DB_NAME);
-    for ($i = 1; $i < 25; $i++) {
-      $limit = $i * 50000;
-      $offset = $limit - 50000;
-      $result = mysqli_query($sdb, '
-        SELECT object_id, term_id FROM ' . $db->term_relationships . '
-        INNER JOIN ' . $db->term_taxonomy . ' 
-        ON ' . $db->term_taxonomy . '.term_taxonomy_id = ' . $db->term_relationships . '.term_taxonomy_id
-        WHERE taxonomy IN("' . implode('","', static::$PROD_MAP_TAXONOMIES) . '") LIMIT ' . $offset . ',' . $limit . ';
-      ', MYSQLI_USE_RESULT);
-      $results = false;
-      while ($row = mysqli_fetch_assoc($result)) {
-        extract($row);
-        $source[$object_id . '-' . $term_id] = true;
-        $results = true;
-      }
-      $result->free_result();
-      if (!$results) {
-        break;
-      }
-    }
-    for ($i = 1; $i < 25; $i++) {
-      $limit = $i * 50000;
-      $offset = $limit - 50000;
-      $result = mysqli_query($sdb, '
-        SELECT pid,tid FROM ' . $table . ' LIMIT ' . $offset . ',' . $limit . ';
-      ', MYSQLI_USE_RESULT);
-      // Skip if no result yet
-      if (!$result) {
-        break;
-      }
-
-      $results = false;
-      while ($row = mysqli_fetch_assoc($result)) {
-        extract($row);
-        $target[$pid . '-' . $tid] = true;
-        $results = true;
-      }
-      $result->free_result();
-      if (!$results) {
-        break;
-      }
-    }
+    $source = $this->fetchProductMapPairs($sdb, '
+      SELECT object_id, term_id FROM ' . $db->term_relationships . '
+      INNER JOIN ' . $db->term_taxonomy . '
+      ON ' . $db->term_taxonomy . '.term_taxonomy_id = ' . $db->term_relationships . '.term_taxonomy_id
+      WHERE taxonomy IN("' . implode('","', static::$PROD_MAP_TAXONOMIES) . '")
+    ');
+    $target = $this->fetchProductMapPairs($sdb, 'SELECT pid, tid FROM ' . $table);
     $sdb->close();
 
     // Get keys that are yet to be added

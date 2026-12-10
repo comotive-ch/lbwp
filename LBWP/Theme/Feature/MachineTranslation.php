@@ -44,7 +44,7 @@ class MachineTranslation
   /**
    * @var string the api key to get translations
    */
-  const API_KEY = 'TODO';
+  const API_KEY = '__class_not_used_anymore';
 
   /**
    * Can only be called within init
