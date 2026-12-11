@@ -609,6 +609,13 @@ abstract class Filter extends ACFBase
       });
     }
 
+    // Remove blacklisted products before counting, so the total stays the same for every filter selection
+    $blacklist = static::getProductIdBlacklist();
+    $blacklistMap = array_flip($blacklist);
+    $productIds = array_values(array_filter($productIds, function ($id) use ($blacklistMap) {
+      return !isset($blacklistMap[$id]);
+    }));
+
     // Now we have the full possible resultset, calculate the available properties
     $availablePropIds = $this->getPropertiesForResultset($productIds);
     $total = count($productIds);
@@ -621,15 +628,6 @@ abstract class Filter extends ACFBase
       $map = $this->calculatePropertyMap($propIds);
       foreach ($map as $tids) {
         $productIds = $this->reduceProductListByTermIds($productIds, $tids);
-      }
-    }
-
-    // Use blacklist to remove all blacklisted products from resultset
-    $blacklist = static::getProductIdBlacklist();
-    foreach ($productIds as $key => $productId) {
-      if (in_array($productId, $blacklist)) {
-        unset($productIds[$key]);
-        $total--;
       }
     }
 

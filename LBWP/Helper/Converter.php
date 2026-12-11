@@ -8,6 +8,7 @@ use LBWP\Module\Backend\S3Upload;
 use LBWP\Module\General\Cms\SystemLog;
 use LBWP\Util\ArrayManipulation;
 use LBWP\Util\File;
+use Aws\S3\Exception\S3Exception;
 use CloudConvert\CloudConvert;
 use CloudConvert\Models\Job;
 use CloudConvert\Models\Task;
@@ -79,6 +80,11 @@ class Converter
     return $output;
   }
 
+  /**
+   * Returns a jpg version of a webp image on our CDN, converting and uploading it once if needed
+   * @param string $url the image url
+   * @return string the jpg url, the unchanged url if not a CDN webp, or empty string if the file doesn't exist
+   */
   public static function forceNonWebpImageUrl($url)
   {
     // Check if the url is even on our block storage, don't convert then
@@ -107,7 +113,11 @@ class Converter
     /** @var S3Upload $s3 */
     $s3 = LbwpCore::getModule('S3Upload');
     $key = $s3->getKeyFromUrl($url);
-    $rawObject = $s3->getRawObject($key);
+    try {
+      $rawObject = $s3->getRawObject($key);
+    } catch (S3Exception) {
+      return '';
+    }
     $localJpgPath = File::getNewUploadFolder() . str_replace('/', '-', $jpgKey);
     $localWebpPath = str_replace('.jpg', '.webp', $localJpgPath);
     file_put_contents($localWebpPath, $rawObject->get('Body'));

@@ -21,15 +21,21 @@ class LLMStxt extends ACFBase
 
   /**
    * Handle /llms.txt requests
+   * @return void
    */
-  public function handleLlmsTxt()
+  public function handleLlmsTxt(): void
   {
-    if ($_SERVER['REQUEST_URI'] === '/llms.txt') {
-      header('HTTP/1.1 200 OK');
-      header('Content-Type: text/plain; charset=utf-8');
-      echo $this->generateLlmsTxtContent();
-      exit;
+    if (parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) !== '/llms.txt') {
+      return;
     }
+
+    // WP already flagged the main query as 404; HTMLCache stores is_404() and would replay cached hits as 404
+    global $wp_query;
+    $wp_query->is_404 = false;
+    status_header(200);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo $this->generateLlmsTxtContent();
+    exit;
   }
 
   /**
