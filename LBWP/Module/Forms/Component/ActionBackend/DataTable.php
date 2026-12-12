@@ -6,6 +6,7 @@ use LBWP\Core;
 use LBWP\Module\Events\Component\EventType;
 use LBWP\Module\Forms\Action\DataTable as DataTableAction;
 use LBWP\Module\Forms\Component\Base;
+use LBWP\Module\Forms\Component\FormHandler;
 use LBWP\Module\Forms\Action\Base as BaseAction;
 use LBWP\Module\Forms\Core as FormCore;
 use LBWP\Module\Forms\Item\HtmlItem;
@@ -615,7 +616,7 @@ class DataTable extends Base
     $key = self::TABLE_OPTION_PREFIX . $formId;
     $table = WordPress::getJsonOption($key);
     if (isset($_POST['formJson'])) {
-      $table = $this->handleFormNameChanges(json_decode($_POST['formJson'], true), $table);
+      $table = $this->handleFormNameChanges(json_decode(FormHandler::getRequestFormJson(), true), $table);
     }
     $table['fields'] = $this->getTableFieldFromForm($formId);
     WordPress::updateJsonOption($key, $table);

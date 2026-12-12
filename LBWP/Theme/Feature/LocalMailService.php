@@ -2,7 +2,6 @@
 
 namespace LBWP\Theme\Feature;
 
-use LBWP\Helper\Converter;
 use LBWP\Helper\Cronjob;
 use LBWP\Helper\Html2Text;
 use LBWP\Helper\Import\Csv;
@@ -44,6 +43,10 @@ class LocalMailService
    * @var array Pre-defined variables to be mapped to fields
    */
   protected $variables = array();
+  /**
+   * @var LocalMailStaticImport upload and mapping UI for static lists
+   */
+  protected $staticImport = null;
   /**
    * The name/slug of the mailing list type
    */
@@ -137,6 +140,8 @@ class LocalMailService
       add_action('init', array($this, 'registerType'));
       add_action('admin_init', array($this, 'addMetaboxes'));
       add_action('save_post_' . self::LIST_TYPE_NAME, array($this, 'addMetaboxes'));
+      $this->staticImport = new LocalMailStaticImport($this);
+      $this->staticImport->registerHooks();
       add_filter('cs_wordpress_filter_post_data', array($this, 'filterEventNewsletterItem'), 10, 3);
       add_action('wp', array($this, 'checkDoubleOptInSubscription'));
     }
@@ -421,8 +426,11 @@ class LocalMailService
 
     $this->handleAddRow();
 
-    // Try getting the list type (can fail on first save)
+    // New lists default to the first (static) type, so the import is usable without saving first
     $type = get_post_meta($postId, 'list-type', true);
+    if ($type == '') {
+      $type = 'static';
+    }
 
     // Only do something, if a post ID is given
     $helper = Metabox::get(self::LIST_TYPE_NAME);
@@ -455,7 +463,7 @@ class LocalMailService
       ');
     }
 
-    if ($type == 'static') {
+    if ($type == 'static' && $postId > 0) {
       // Add metabox for the lbwp auto mail
       $lbwpMailBox = 'lbwp-mail-distributor';
       $helper->addMetabox($lbwpMailBox, 'Direktes Mailing', 'side');
@@ -497,7 +505,9 @@ class LocalMailService
       $helper->addTextarea('lbwp-mail-distributor-whitelist', $lbwpMailBox, 'Weitere Absender E-Mail-Adressen', 65, array(
         'description' => 'Mehrere E-Mail-Adressen mit Komma getrennt eingeben.'
       ));
+    }
 
+    if ($type == 'static') {
       $helper->addDropdown('optin-type', $boxId, 'Opt-In-Typ', array(
         'items' => array(
           'default' => 'Direkte Anmeldung ohne Bestätigung',
@@ -507,11 +517,14 @@ class LocalMailService
       ));
       $helper->addInputText('field-config', $boxId, 'Feld-IDs', array(
         'description' => '
-          Wir bei Upload automatisch ausgefüllt. Kommagetrennte Liste der Feld-IDs in der gleichen Reihenfolge wie sie in geuploadeten CSV Dateien vorkommen.
-          Die Felder sollten nur Kleinbuchstaben und keine Sonderzeichen beinhalten. Beispiel: email,vorname,nachname,anrede,strasse,ort.
+          Wird beim Import automatisch gesetzt. Nur bei Listen ohne Import (z.B. Formular-Anmeldungen) manuell pflegen:
+          Kommagetrennte Feld-IDs aus Kleinbuchstaben ohne Sonderzeichen, für die Standardfelder email, firstname, lastname und salutation verwenden.
+          Beispiel: email,firstname,lastname,salutation,strasse,ort.
         '
       ));
+    }
 
+    if ($type == 'static' && $postId > 0) {
       $helper->addHeading($lbwpMailBox, 'Einstellungen');
       $helper->addCheckbox('lbwp-mail-distributor-send-confirmation', $lbwpMailBox, '', array('description' => 'Bestätigung an Absender schicken'));
 
@@ -573,39 +586,21 @@ class LocalMailService
     // Hide the editor that is only active for uploads to work
     $helper->hideEditor($boxId);
 
+    // The upload also works on new lists, the import turns their auto draft into a draft
+    if ($type == 'static' && $postId == 0) {
+      $this->addMetaboxForStaticLists($postId);
+    }
+
     if ($postId > 0) {
       // Get the post and continue only if correct type
       if (get_post($postId)->post_type != self::LIST_TYPE_NAME) {
         return;
       }
 
-      // Get the current field config
-      $fields = get_post_meta($postId, 'field-config', true);
-      $fields = array_map('trim', explode(',', $fields));
-
-      // If there are fields to be mapped
-      if ($type == 'static') {
-        // Predefine the item selections for the default fields
-        $selection = array('empty' => 'Keine zuordnung');
-        foreach ($fields as $fieldId) {
-          $selection[$fieldId] = $fieldId;
-        }
-
-        $boxId = 'field-definitions';
-        $helper->addMetabox($boxId, 'Felder-Mapping');
-        $helper->addDropdown($this->variables['email'], $boxId, 'E-Mail-Feld', array('items' => $selection));
-        $helper->addDropdown($this->variables['firstname'], $boxId, 'Vorname-Feld', array('items' => $selection));
-        $helper->addDropdown($this->variables['lastname'], $boxId, 'Nachname-Feld', array('items' => $selection));
-        $helper->addDropdown($this->variables['salutation'], $boxId, 'Anrede-Feld', array('items' => $selection));
-      }
-
       if (is_array($this->variables) && count($this->variables) > 0) {
-        // Switch on the type to display the data/upload box
-        $type = get_post_meta($postId, 'list-type', true);
-
         switch ($type) {
           case 'static':
-            $this->addMetaboxForStaticLists($fields);
+            $this->addMetaboxForStaticLists($postId);
             break;
           case 'dynamic':
             $key = get_post_meta($postId, 'config-key', true);
@@ -716,8 +711,7 @@ class LocalMailService
       return;
     }
 
-    $emailFieldKey = get_post_meta($postId, 'email', true);
-    $emailField = strtolower($_POST['list-add_' . $emailFieldKey]);
+    $emailField = strtolower(trim(wp_unslash($_POST['list-add_' . $this->variables['email']] ?? '')));
 
     if(Strings::checkEmail($emailField)){
       $entry = array();
@@ -729,8 +723,9 @@ class LocalMailService
 
         $field = str_replace('list-add_', '', $key);
 
-        $entry[$field] = $postData;
+        $entry[$field] = sanitize_text_field(wp_unslash($postData));
       }
+      $entry[$this->variables['email']] = $emailField;
 
       $fields = get_post_meta($postId, 'list-data', true);
       $fields = !is_array($fields) ? array() : $fields;
@@ -743,84 +738,37 @@ class LocalMailService
   }
 
   /**
-   * Displays metaboxes for static lists
-   * @param array $fields list of all field keys
+   * Displays the upload/mapping box and the data table for static lists
+   * @param int $postId the list id, 0 on new lists
    */
-  protected function addMetaboxForStaticLists($fields)
+  protected function addMetaboxForStaticLists($postId)
   {
     $helper = Metabox::get(self::LIST_TYPE_NAME);
     $boxId = 'static-list-box';
     $helper->addMetabox($boxId, 'Statische Liste');
+    $helper->addHtml('import', $boxId, $this->staticImport->getUploadHtml($postId));
 
-    // Get current and possibly new list selection
-    $postId = $this->getCurrentPostId();
-    $lastImportedList = get_post_meta($postId, 'last-imported-list', true);
-    $selectedList = get_post_meta($postId, 'selected-list', true);
+    if ($postId > 0) {
+      $helper->addHtml('table', $boxId, $this->getStaticListData($postId, $this->getTranslatedFields($postId)));
+    }
+  }
 
-    // Import the list, if it changed
-    if (intval($selectedList) > 0 && $lastImportedList != $selectedList) {
-      // Make a local file to actually import data
-      $fileUrl = wp_get_attachment_url($selectedList);
-      $fileName = File::getFileOnly($fileUrl);
-      $tempFile = File::getNewUploadFolder() . $fileName;
-      $fileData = '';
-
-      // If there is a local file system, try getting the file locally for temporary input
-      if (CDN_TYPE == CDN_TYPE_NONE) {
-        $filePath = get_attached_file($selectedList, true);
-        $fileData = file_get_contents($filePath);
-      }
-
-      // If no data was read, try getting it from url
-      if (strlen($fileData) == 0 ) {
-        $fileData = file_get_contents($fileUrl);
-      }
-
-      // Put file data into the local temp file
-      $reload = false;
-      $delimiter = Csv::guessDelimiter($fileData, true);
-      $utf8 = (mb_detect_encoding($fileData) == 'UTF-8');
-      $data = Csv::getArrayFromString($fileData, $delimiter);
-      // Now do the actual list data import, if possible
-      if (is_array($data) && count($data) > 0 && count($data[0]) >= count($fields)) {
-        // Convert if xlsx
-        if (Strings::endsWith($fileUrl, '.xlsx') || Strings::endsWith($fileUrl, '.xls')) {
-          file_put_contents($tempFile, file_get_contents($fileUrl));
-          $data = Converter::excelToArray($tempFile);
-        }
-        $info = $this->importStaticListData($postId, $data, $fields, $fileName, $reload, $utf8);
-      } else {
-        $info = 'Datei ' . $fileName . ' konnte nicht importiert werden (Leer oder ungültiges Format) und wurde gelöscht.';
-      }
-
-      // Set the current list as last imported, also add an info that the import worked
-      $lastImportedList = $selectedList;
-      update_post_meta($postId, 'last-imported-list', $selectedList);
-      update_post_meta($postId, 'last-import-info', $info);
-      // After import, delete the whole attachment no matter if the import worked
-      wp_delete_attachment($selectedList);
-      // Do reload if needed
-      if ($reload) {
-        wp_redirect(get_bloginfo('url') . '/wp-admin/post.php?post=' . $postId . '&action=edit');
-        exit;
-      }
+  /**
+   * Older lists store raw column ids in field-config while their records use the translated variable names
+   * @param int $listId the list id
+   * @return array field names as used in the records
+   */
+  protected function getTranslatedFields($listId)
+  {
+    $translations = array_filter($this->getTranslations($listId));
+    unset($translations['empty']);
+    $fields = array_filter(array_map('trim', explode(',', get_post_meta($listId, 'field-config', true))));
+    $translated = array();
+    foreach ($fields as $field) {
+      $translated[] = isset($translations[$field]) ? $translations[$field] : $field;
     }
 
-    // Display the metabox field to upload the list
-    $helper->addDropdown('import-type', $boxId, 'Importverhalten', array('items' => array(
-      'flush' => 'Bestehende Daten vor dem Import löschen',
-      'preserve' => 'Bestehende Daten nicht löschen, existierende Datensätze nicht überschreiben',
-      'override' => 'Bestehende Daten nicht löschen, existierende Datensätze überschreiben',
-    )));
-    $helper->addMediaUploadField('selected-list', $boxId, 'CSV-Import-Datei');
-
-    // Display the data information, if an import took place
-    if (strlen($lastImportedList) > 0) {
-      $info  = get_post_meta($postId, 'last-import-info', true);
-      $helper->addHtml('info', $boxId, '<p>' . $info . '</p>');
-    }
-    // Show the table
-    $helper->addHtml('table', $boxId, $this->getStaticListData($postId, $fields));
+    return array_values(array_unique($translated));
   }
 
   /**
@@ -1093,7 +1041,7 @@ class LocalMailService
 
     // Create fields for manual adding when static list
     $addRowHtml = '';
-    if(get_post_meta($listId, 'list-type', true) === 'static'){
+    if (in_array(get_post_meta($listId, 'list-type', true), array('static', ''), true)) {
       $addRowHtml = '<tr><td><input type="hidden" name="list-add-nonce" value="' . esc_attr(wp_create_nonce('lbwp_static_list_add_row')) . '" />&nbsp;</td>';
       foreach ($fields as $key => $field) {
         $addRowHtml .= '<td><input type="text" name="list-add_' . esc_attr($field) . '" placeholder="' . esc_attr($field) . '"></td>';
@@ -1245,104 +1193,6 @@ class LocalMailService
   }
 
   /**
-   * @param int $postId the post id to import to
-   * @param array $data CSV data to import
-   * @param array $fields the field names in order to map the data to
-   * @param string $file the file name that is imported
-   * @return string the message
-   */
-  protected function importStaticListData($postId, $data, $fields, $file, &$reload, $utf8 = false)
-  {
-    // Translate integrated fields into their respective config
-    $translations = $this->getTranslations($postId);
-
-    // Validate fields and translations array
-    $fields = array_filter($fields);
-    $translations = array_filter($translations);
-
-    // Set fields if empty and save them into meta for later
-    if (count($fields) === 0) {
-      $fields = array();
-      foreach ($data[0] as $field) {
-        $field = Strings::forceSlugString($field);
-        // use minimal logic to directly map the fields correctly
-        if (str_starts_with($field, 'email') || str_starts_with($field, 'e-mail'))
-          $field = 'email';
-        if (str_contains($field, 'anrede') || str_contains($field, 'salutation'))
-          $field = 'salutation';
-        if (str_contains($field, 'vorname'))
-          $field = 'firstname';
-        if (str_contains($field, 'nachname') || str_ends_with($field, 'name'))
-          $field = 'lastname';
-
-        $fields[] = $field;
-      }
-      update_post_meta($postId, 'field-config', implode(',', $fields));
-      $reload = true;
-    }
-
-    // Translate fields, and determine the index of the email field
-    $emailIndex = -1;
-    foreach ($fields as $key => $field) {
-      if (isset($translations[$field])) {
-        $fields[$key] = $translations[$field];
-      }
-      if ($this->variables['email'] == $field) {
-        $emailIndex = $key;
-      }
-    }
-
-    // If there is no email index, return with error
-    if ($emailIndex < 0) {
-      return 'Datei ' . $file . ' konnte nicht importiert werden: E-Mail Feld nicht vorhanden.';
-    }
-
-    // Finally, do the actual import
-    $listData = ArrayManipulation::forceArray(get_post_meta($postId, 'list-data', true));
-    $importType = get_post_meta($postId, 'import-type', true);
-    // If flushing import, delete list data completely before re-importing
-    if ($importType == 'flush') {
-      $listData = array();
-      // Further mode is hence, override, no isset checks needed
-      $importType = 'override';
-    }
-
-    // Get unsubscribes of that list
-    $unsubCheck = array();
-    $unsubscribes = self::getUnsubscribeData($postId);
-    foreach ($unsubscribes as $unsubscribe) {
-      $unsubCheck[md5($unsubscribe['email'])] = true;
-    }
-
-    // Import (and possibly override) the new data
-    foreach ($data as $record) {
-      // Make sure to have only lowercase emails
-      $record[$emailIndex] = strtolower($record[$emailIndex]);
-      // Validate the record by checking email syntax
-      if (Strings::checkEmail($record[$emailIndex])) {
-        $recordId = md5($record[$emailIndex]);
-        // Skip import if already unsubscribed
-        if (isset($unsubCheck[$recordId]))
-          continue;
-        // Skip import, if type is preserve (not override) and records is available already
-        if ($importType == 'preserve' && isset($listData[$recordId]))
-          continue;
-
-        // Import a new record if we come here
-        $dataset = array();
-        foreach ($record as $index => $value) {
-          $dataset[$fields[$index]] = ($utf8) ? $value : utf8_encode($value);
-        }
-        $listData[$recordId] = $dataset;
-      }
-    }
-
-    // Save the new list data and return with success
-    update_post_meta($postId, 'list-data', $listData);
-    return 'Datei ' . $file . ' importiert am ' . Date::getTime(Date::EU_DATETIME) . ' Uhr. Datei wurde nach dem Import gelöscht.';
-  }
-
-  /**
    * Displays metaboxes for dynamic lists
    * @param int $postId the post id
    */
@@ -1373,6 +1223,14 @@ class LocalMailService
   public function setVariables($variables)
   {
     $this->variables = $variables;
+  }
+
+  /**
+   * @return array the field variables (field key => record field name)
+   */
+  public function getVariables()
+  {
+    return $this->variables;
   }
 
   /**

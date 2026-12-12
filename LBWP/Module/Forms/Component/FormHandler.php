@@ -1547,6 +1547,17 @@ class FormHandler extends Base
   }
 
   /**
+   * Raw form editor json from the request. Sites with LBWP_ENABLE_MAGIC_QUOTES_CORE get it slashed,
+   * which breaks json_decode and silently saved forms without any fields.
+   * @return string the unslashed json, empty if not given
+   */
+  public static function getRequestFormJson(): string
+  {
+    $json = trim((string) ($_REQUEST['formJson'] ?? ''));
+    return defined('LBWP_ENABLE_MAGIC_QUOTES_CORE') ? wp_unslash($json) : $json;
+  }
+
+  /**
    * Save a form coming from the ditor
    * @param array $data the form id
    * @return array changed data array
@@ -1558,8 +1569,14 @@ class FormHandler extends Base
       return $data;
     }
 
+    // Never replace the stored form with an empty one because of undecodable editor data
+    $json = self::getRequestFormJson();
+    if (!is_array(json_decode($json, true))) {
+      return $data;
+    }
+
     // save the new shortcode to post_content and let wordpress save that
-    $data['post_content'] = $this->convertFormJsonToShortcode($_POST['formJson']);
+    $data['post_content'] = $this->convertFormJsonToShortcode($json);
     // Make sure that the form is published
     $data['post_status'] = 'publish';
     return $data;

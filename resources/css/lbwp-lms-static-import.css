@@ -1,0 +1,12 @@
+.lms-import { margin-bottom: 20px; }
+.lms-import__last { padding: 8px 10px; background: #f3f3f3; }
+.lms-import__upload { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lms-import__upload p { flex-basis: 100%; }
+.lms-import__message .notice { margin: 10px 0; }
+.lms-import__summary { font-weight: 600; margin-top: 15px !important; }
+.lms-import .form-table th { width: 160px; padding: 8px 10px 8px 0; }
+.lms-import .form-table td { padding: 6px 10px; }
+.lms-import__select, .lms-import__type { width: 100%; max-width: 520px; }
+.lms-import__preview-wrap { overflow-x: auto; }
+.lms-import__preview th.is-mapped { background-color: #c5e3f6; }
+.lms-import__actions { display: flex; gap: 8px; margin-top: 15px !important; }

@@ -198,7 +198,7 @@ class FormEditor extends Base
     check_ajax_referer(self::AJAX_NONCE, 'nonce');
 
     $handler = $this->core->getFormHandler();
-    $shortcode = $handler->convertFormJsonToShortcode(trim($_REQUEST['formJson']));
+    $shortcode = $handler->convertFormJsonToShortcode(FormHandler::getRequestFormJson());
     $data = $this->core->getFormHandler()->getFormEditData($shortcode);
 
     // Return as JSON response
